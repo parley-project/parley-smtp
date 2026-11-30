@@ -479,7 +479,8 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			case "parley-dns":
 			case "bjldns": { // older name, still accepted
 				String list = queueSetting(q, "dnsServers");
-				ParleyDnsMxResolver r = new ParleyDnsMxResolver(list == null ? ParleyDnsMxResolver.systemServers() : ParleyDnsMxResolver.parseServers(list));
+				// forwarders if they are given, else parley-dns resolves from the root servers
+				ParleyDnsMxResolver r = list == null ? ParleyDnsMxResolver.iterative() : new ParleyDnsMxResolver(ParleyDnsMxResolver.parseServers(list));
 				r.setPreferIpv6(Boolean.parseBoolean(q.getProperty("preferIpv6", "false").trim()));
 				c.setResolver(r);
 				break;

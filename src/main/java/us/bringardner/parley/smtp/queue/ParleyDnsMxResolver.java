@@ -1,10 +1,6 @@
 package us.bringardner.parley.smtp.queue;
 
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
@@ -32,10 +28,10 @@ import us.bringardner.parley.dns.resolve.Resolver;
  * <p>
  * Two modes:
  * <ul>
- * <li><b>stub</b> (default): ask recursive DNS servers ({@code /etc/resolv.conf}
- * or a list you give), trying each in turn;</li>
- * <li><b>iterative</b>: parley-dns's own {@link Resolver}, which starts at the root
- * servers in its {@code root.hints} and caches answers.</li>
+ * <li><b>stub</b>: ask the recursive DNS servers you give (forwarders), trying each in turn;</li>
+ * <li><b>iterative</b> ({@link #iterative()}): parley-dns's own {@link Resolver}, which starts at the root
+ * servers (IANA's list in the parley-dns jar, or the {@code root.hints} of its DNS directory) and caches
+ * answers and delegations.</li>
  * </ul>
  * Rules: MX records by preference (random among equals); the domain's own
  * address when there is no MX ("implicit MX"); RFC 7505 null MX ("0 .") and
@@ -57,11 +53,6 @@ public class ParleyDnsMxResolver implements MxResolver {
 	private int maxAddressesPerHost = 2;
 	private boolean preferIpv6;
 	private final Random random = new Random();
-
-	/** Stub mode with the system's DNS servers (the nameserver lines of /etc/resolv.conf). */
-	public ParleyDnsMxResolver() throws IOException {
-		this(systemServers());
-	}
 
 	/** Stub mode with the given recursive DNS servers, tried in order. */
 	public ParleyDnsMxResolver(List<InetAddress> servers) {
@@ -97,30 +88,6 @@ public class ParleyDnsMxResolver implements MxResolver {
 			if (!s.trim().isEmpty()) {
 				ret.add(InetAddress.getByName(s.trim()));
 			}
-		}
-		return ret;
-	}
-
-	/** The nameserver lines of /etc/resolv.conf (macOS and Linux). */
-	public static List<InetAddress> systemServers() throws IOException {
-		List<InetAddress> ret = new ArrayList<>();
-		File f = new File("/etc/resolv.conf");
-		if (f.isFile()) {
-			// ISO-8859-1 reads any byte; the lines that matter are ASCII
-			try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.ISO_8859_1))) {
-				String line;
-				while ((line = r.readLine()) != null) {
-					String[] p = line.trim().split("\\s+");
-					if (p.length >= 2 && p[0].equals("nameserver")) {
-						String addr = p[1];
-						int pct = addr.indexOf('%'); // IPv6 zone
-						ret.add(InetAddress.getByName(pct > 0 ? addr.substring(0, pct) : addr));
-					}
-				}
-			}
-		}
-		if (ret.isEmpty()) {
-			throw new IOException("No DNS servers in /etc/resolv.conf; give them to ParleyDnsMxResolver (parley.mail.smtp.dnsServers)");
 		}
 		return ret;
 	}

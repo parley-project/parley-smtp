@@ -2,6 +2,15 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-11-29: parley-dns resolves from the root servers, not /etc/resolv.conf)
+
+- **Without `dnsServers`, `resolver=parley-dns` resolves from the root servers**, as `parley-dns-iterative` does (IANA's
+  list in the parley-dns jar; a `root.hints` in the parley-dns directory replaces it). It read `/etc/resolv.conf`,
+  which doesn't exist on every platform and doesn't name forwarders worth relying on. `dnsServers` is now only for
+  forwarders you choose.
+- **`ParleyDnsMxResolver()` and `ParleyDnsMxResolver.systemServers()` are removed**; the DKIM, SPF and DMARC checks
+  with no DNS set use `ParleyDnsMxResolver.iterative()`.
+
 ### Changed (2026-11-29: no java.io.File overloads)
 
 - **`DkimKeys.privateKey(File)` and `PublicSuffixList.load(File)` are removed** (the `FileSource` versions, new in
