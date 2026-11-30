@@ -1,8 +1,6 @@
 package us.bringardner.parley.smtp.dmarc;
 
 import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -61,13 +59,6 @@ public final class PublicSuffixList {
 	 */
 	public static PublicSuffixList load(FileSource file) throws IOException {
 		try (InputStream in = file.getInputStream()) {
-			return new PublicSuffixList(in);
-		}
-	}
-
-	/** Load a list from a file. */
-	public static PublicSuffixList load(File file) throws IOException {
-		try (InputStream in = new FileInputStream(file)) {
 			return new PublicSuffixList(in);
 		}
 	}
