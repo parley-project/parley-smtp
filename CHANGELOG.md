@@ -2,6 +2,12 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-11-29: no java.io.File overloads)
+
+- **`DkimKeys.privateKey(File)` and `PublicSuffixList.load(File)` are removed** (the `FileSource` versions, new in
+  2.0.0, read the same files, on any file system). For a local file:
+  `DkimKeys.privateKey(FileSourceFactory.getDefaultFactory().createFileSource(path))`.
+
 ### Changed (2026-11-22: the files the settings name are read through FileSource)
 
 - **DKIM key files, the aliases file and the public suffix list** are read through FileSource, as a path on the

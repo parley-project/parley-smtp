@@ -31,7 +31,7 @@ import java.util.Set;
  * message has), so they can't be added after signing.
  *
  * <pre>
- * DkimSigner s = new DkimSigner("example.com", "mail2026", DkimKeys.privateKey(new File("example.com.pem")));
+ * DkimSigner s = new DkimSigner("example.com", "mail2026", DkimKeys.privateKey(FileSourceFactory.getDefaultFactory().createFileSource("example.com.pem")));
  * String field = s.sign(messageStream);   // "DKIM-Signature: ...\r\n", to put at the top of the message
  * </pre>
  */

@@ -3,12 +3,10 @@ package us.bringardner.parley.smtp.dkim;
 import us.bringardner.parley.core.util.Hex;
 import us.bringardner.parley.core.util.Der;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.io.InputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
@@ -56,11 +54,6 @@ public final class DkimKeys {
 		try (InputStream in = pemFile.getInputStream()) {
 			return privateKey(new String(in.readAllBytes(), StandardCharsets.US_ASCII));
 		}
-	}
-
-	/** Read a private key from a PEM file (see {@link #privateKey(String)}). */
-	public static PrivateKey privateKey(File pemFile) throws IOException, GeneralSecurityException {
-		return privateKey(new String(Files.readAllBytes(pemFile.toPath()), StandardCharsets.US_ASCII));
 	}
 
 	/**

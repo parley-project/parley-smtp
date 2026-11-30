@@ -217,7 +217,7 @@ java -cp parley-smtp.jar:... us.bringardner.parley.smtp.dkim.DkimKeys rsa /etc/d
 This writes the private key (PKCS#8 PEM) and prints the TXT record to publish at `<selector>._domainkey.example.com`, for example `mail2026._domainkey.example.com`. Then set `dkim.keys=example.com:mail2026:/etc/dkim/example.com.pem`, with more keys separated by commas. Keys from openssl work too (`-----BEGIN PRIVATE KEY-----` or `-----BEGIN RSA PRIVATE KEY-----`), but not encrypted ones. In code:
 
 ```java
-relay.getDkim().addSigner(new DkimSigner("example.com", "mail2026", DkimKeys.privateKey(new File("/etc/dkim/example.com.pem"))));
+relay.getDkim().addSigner(new DkimSigner("example.com", "mail2026", DkimKeys.privateKey(FileSourceFactory.getDefaultFactory().createFileSource("/etc/dkim/example.com.pem"))));
 ```
 
 **One key for every domain.** With `dkim.shared=example.com`, mail from a local domain that has no key of its own (nor a parent domain with one) is signed with example.com's key and selector, as that local domain: `d=example.org; s=mail2026`, so DMARC finds it aligned. Each such domain must publish the same public key at `mail2026._domainkey.example.org`. With Parley DNS that takes nothing: a domain's zone inherits the record from the primary domain's zone, so it needs no zone file of its own. A domain given its own key in `dkim.keys` signs with it instead. Mail from domains that aren't local is never signed with the shared key.
