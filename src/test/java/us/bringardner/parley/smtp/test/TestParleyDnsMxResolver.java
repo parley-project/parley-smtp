@@ -96,6 +96,8 @@ public class TestParleyDnsMxResolver {
 		Files.writeString(new File(zones, "implicit.test.txt").toPath(), IMPLICIT_ZONE);
 		Files.writeString(new File(zones, "nullmx.test.txt").toPath(), NULL_MX_ZONE);
 		Files.writeString(new File(zones, "v6only.test.txt").toPath(), V6_ONLY_ZONE);
+		// no root servers: a name outside the zones fails (SERVFAIL) instead of being asked of the real roots
+		Files.writeString(new File(dnsDir, "root.hints").toPath(), "# none: this server only knows its zones\n");
 		dnsPort = freePort();
 		System.setProperty(DnsServer.PROP_DNS_DIR, dnsDir.getAbsolutePath());
 		System.setProperty(DnsServer.PROP_ZONE_DIR, zones.getAbsolutePath());
