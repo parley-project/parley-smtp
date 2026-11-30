@@ -140,9 +140,8 @@ public final class Dkim {
 	}
 
 	/**
-	 * How public keys are found. If none is set, parley-dns is used: a stub
-	 * resolver asking the servers in /etc/resolv.conf, else parley-dns's own
-	 * iterative resolver.
+	 * How public keys are found. If none is set, parley-dns is used, resolving
+	 * from the root servers.
 	 */
 	public void setLookup(DkimKeyLookup lookup) {
 		this.lookup = lookup;
@@ -163,7 +162,7 @@ public final class Dkim {
 
 	private static DkimKeyLookup defaultLookup() {
 		try {
-			return new ParleyDnsMxResolver()::txt;
+			return ParleyDnsMxResolver.iterative()::txt;
 		} catch (IOException e) {
 			return Lookup::txt;
 		}

@@ -171,7 +171,7 @@ log in and there are no local users; AUTH with no registry is a configuration er
   - The queue looks up MX records. With no MX record it uses the domain's own address, and a null MX means the domain takes no mail.
   - Two resolvers are included, chosen with `resolver`:
     - `jdk` (default): `DnsMxResolver`, the JDK's DNS provider.
-    - `parley-dns`: `ParleyDnsMxResolver`, which makes every DNS request with parley-dns: the MX query and the A/AAAA lookups of the mail hosts. It asks the servers in `dnsServers` (comma-separated), or those in `/etc/resolv.conf`, in turn.
+    - `parley-dns`: `ParleyDnsMxResolver`, which makes every DNS request with parley-dns: the MX query and the A/AAAA lookups of the mail hosts. With `dnsServers` (comma-separated forwarders) it asks those servers in turn; without it, it resolves from the root servers (IANA's list is in the parley-dns jar; a `root.hints` in the parley-dns directory replaces it) and caches answers and delegations.
     - `parley-dns-iterative`: parley-dns's own iterative resolver, which starts from the root servers in its `root.hints` (parley-dns).
     - Any other `MxResolver` can be set with `getDeliveryConfig().setResolver(...)`.
   - It tries hosts in order of preference, with opportunistic STARTTLS.
@@ -233,7 +233,7 @@ Authentication-Results: mx.example.com;
 - The message is accepted whatever the result. Rejecting is a policy decision, for DMARC to make.
 - Authentication-Results fields that claim to come from this server (`parley.mail.smtp.hostname`) are removed first (RFC 8601 section 5).
 - The body is hashed as it streams from the queue file, so large messages are never held in memory.
-- Keys are looked up with the `parley-dns` resolver's DNS servers when `resolver=parley-dns` (or `parley-dns-iterative`). Otherwise the servers in `/etc/resolv.conf` are asked through parley-dns. Turn verification off with `parley.mail.smtp.dkim.verify=false`.
+- Keys are looked up with the `parley-dns` resolver's DNS servers when `resolver=parley-dns` (or `parley-dns-iterative`). Otherwise parley-dns resolves them from the root servers. Turn verification off with `parley.mail.smtp.dkim.verify=false`.
 
 ### SPF (RFC 7208)
 
@@ -252,7 +252,7 @@ For mail from other servers (clients that are neither authenticated nor in `parl
 - **Results:** `pass`, `fail`, `softfail`, `neutral`, `none`, `temperror` (DNS failed) or `permerror` (a broken record, or too many lookups).
 - **Rejecting:** by default the message is accepted whatever the result, so DMARC or a filter can decide. With `parley.mail.smtp.spf.rejectFail=true`, a `fail` is refused at MAIL FROM with `550 5.7.23 SPF validation failed:` followed by the domain's explanation (its `exp=` text).
 - **Forged headers:** Received-SPF and Authentication-Results fields that claim to come from this server are removed.
-- **DNS:** queries use the `parley-dns` resolver's DNS servers when `resolver=parley-dns` (or `parley-dns-iterative`). Otherwise they go to the servers in `/etc/resolv.conf` through parley-dns.
+- **DNS:** queries use the `parley-dns` resolver's DNS servers when `resolver=parley-dns` (or `parley-dns-iterative`). Otherwise parley-dns resolves them from the root servers.
 - **Turning it off:** set `parley.mail.smtp.spf.check=false`.
 
 ### DMARC (RFC 7489)
@@ -342,7 +342,7 @@ In `queue.properties` in the queue's directory, without a prefix:
 | `aliases`, `postmaster` | none, `postmaster` | Aliases file (a path on the mail root's file system, or a `filesource:` URL for a file system of its own, such as the local disk when the mail is in a database); user who receives postmaster mail |
 | `smartHost`, `smartHost.port`, `smartHost.user`, `smartHost.password`, `smartHost.tls` | none, 587, none, none, `required` | Smart host (the host only: its port is `smartHost.port`); `smartHost.password` names where the password is kept (`@keychain:...`, `@file:...`, `@env:...`), never the password, and is resolved as SMTP's (`parley.credentials.smtp.*`) |
 | `smartHost.auth` | none (AUTH PLAIN) | Comma separated SASL mechanisms for the smart host, best first, e.g. `SCRAM-SHA-256,PLAIN`. With SCRAM the password is not sent, and the smart host must prove it knows it. |
-| `resolver`, `dnsServers` | `jdk`, from `/etc/resolv.conf` | MX resolver: `jdk`, `parley-dns` or `parley-dns-iterative` (the older `bjldns` names still work); DNS servers for `parley-dns`. The checks of incoming mail use the same DNS servers. |
+| `resolver`, `dnsServers` | `jdk`; for `parley-dns`, the root servers | MX resolver: `jdk`, `parley-dns` or `parley-dns-iterative` (the older `bjldns` names still work); DNS servers for `parley-dns`. The checks of incoming mail use the same DNS servers. |
 | `preferIpv6` | false | With `parley-dns`: try mail hosts' IPv6 addresses before IPv4 (every host's addresses of both families are tried either way) |
 | `tls` | `opportunistic` | STARTTLS to MX hosts: `none`, `opportunistic` or `required` |
 | `remotePort` | 25 | The port of other mail servers |

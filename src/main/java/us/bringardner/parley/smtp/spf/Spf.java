@@ -38,9 +38,8 @@ public final class Spf {
 	}
 
 	/**
-	 * How DNS queries are made. If none is set, parley-dns is used: a stub
-	 * resolver asking the servers in /etc/resolv.conf, else parley-dns's own
-	 * iterative resolver.
+	 * How DNS queries are made. If none is set, parley-dns is used, resolving
+	 * from the root servers.
 	 */
 	public void setDns(SpfDns dns) {
 		this.dns = dns;
@@ -61,7 +60,7 @@ public final class Spf {
 
 	private static SpfDns defaultDns() {
 		try {
-			return new ParleyDnsMxResolver()::records;
+			return ParleyDnsMxResolver.iterative()::records;
 		} catch (IOException e) {
 			return Lookup::records;
 		}

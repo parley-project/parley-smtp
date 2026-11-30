@@ -51,7 +51,7 @@ public final class Dmarc {
 			synchronized (this) {
 				if (dns == null) {
 					try {
-						dns = new ParleyDnsMxResolver()::txt;
+						dns = ParleyDnsMxResolver.iterative()::txt;
 					} catch (IOException e) {
 						dns = Lookup::txt;
 					}
