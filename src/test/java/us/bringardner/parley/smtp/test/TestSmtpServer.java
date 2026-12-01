@@ -52,7 +52,7 @@ import us.bringardner.parley.net.sasl.ISaslClient;
 import us.bringardner.parley.net.sasl.SaslException;
 import us.bringardner.parley.net.sasl.ScramMechanism;
 import us.bringardner.parley.net.server.FileUserRegistry;
-import us.bringardner.parley.net.server.IServer;
+import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.smtp.queue.DeliveryConfig;
 import us.bringardner.parley.smtp.queue.DeliveryException;
 import us.bringardner.parley.smtp.queue.MxResolver;
@@ -87,7 +87,7 @@ public class TestSmtpServer {
 			System.setProperty(prefix + ".keyStorePassword", ServerTestSupport.KEYSTORE_PASSWORD);
 			System.setProperty(prefix + ".keyStoreType", "PKCS12");
 			System.setProperty(prefix + "." + FileUserRegistry.PROP_FILE_NAME, ACL_FILE);
-			System.setProperty(prefix + "." + IServer.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getName());
+			System.setProperty(prefix + "." + Server.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getName());
 		}
 		FileSourceFactory f = FileSourceFactory.getDefaultFactory();
 		rootA = f.createTempDirectory("smtpA");

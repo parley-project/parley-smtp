@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.FileSourceFactory;
 import us.bringardner.parley.net.server.FileUserRegistry;
-import us.bringardner.parley.net.server.IServer;
+import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.smtp.server.SmtpServer;
 import us.bringardner.parley.logging.testing.ErrorsExpected;
 
@@ -21,7 +21,7 @@ public class TestCloseReplies {
 	@Test
 	public void stoppingTheServerIs421ShuttingDown() throws Exception {
 		System.setProperty("parley.mail.smtp." + FileUserRegistry.PROP_FILE_NAME, ACL_FILE);
-		System.setProperty("parley.mail.smtp." + IServer.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getName());
+		System.setProperty("parley.mail.smtp." + Server.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getName());
 		FileSource root = FileSourceFactory.getDefaultFactory().createTempDirectory("ccClose");
 		SmtpServer s = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
 		try {
