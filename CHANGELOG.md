@@ -2,6 +2,10 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-02: the DataStore)
+
+- **`FILE_SOURCE_PROP` is removed**, with the `fileSource` setting; the SMTP server's root is a path inside the suite's DataStore (`parley.mail.dataStore`, see parley-mail).
+
 ### Changed (2026-11-29: parley-dns resolves from the root servers, not /etc/resolv.conf)
 
 - **Without `dnsServers`, `resolver=parley-dns` resolves from the root servers**, as `parley-dns-iterative` does (IANA's

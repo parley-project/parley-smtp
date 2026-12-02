@@ -83,7 +83,6 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	public static final String CONFIG_PROP = SMTP_PREFIX + ".configFile";
 	/** The maildrop root, shared with POP3 and IMAP. */
 	public static final String ROOT_PROP = MAIL_ROOT_PROP;
-	public static final String FILE_SOURCE_PROP = MAIL_FILE_SOURCE_PROP;
 	/** The default queue: a directory of this name under the maildrop root */
 	public static final String QUEUE_DIRECTORY = ".smtp-queue";
 	/** Server setting (after its prefix): its queue, a directory under the maildrop root (default {@value #QUEUE_DIRECTORY}) */
@@ -277,7 +276,6 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 
 	private void readServerSettings() {
 		setRequireTls(setting("requireTls", false));
-		initMaildropRoot(FILE_SOURCE_PROP, null, ROOT_PROP, null, null, null);
 		hostname = inheritedSetting("hostname"); // required: start() says so
 		maxMessageSize = setting("maxMessageSize", DEFAULT_MAX_MESSAGE_SIZE);
 		maxRecipients = setting("maxRecipients", 100);
