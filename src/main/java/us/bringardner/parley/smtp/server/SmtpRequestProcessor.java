@@ -126,7 +126,7 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 	 * 4.4.2 when the client was idle too long, 4.3.2 when the server is stopping.
 	 */
 	@Override
-	protected IRequestContext readRequest() throws IOException {
+	public IRequestContext readRequest() throws IOException {
 		while (true) {
 			byte[] raw;
 			try {
