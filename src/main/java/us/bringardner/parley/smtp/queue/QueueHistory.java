@@ -6,10 +6,13 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import us.bringardner.parley.core.BaseObject;
 import us.bringardner.parley.files.FileSource;
+import us.bringardner.parley.json.PlainJson;
 import us.bringardner.parley.files.FileSourceFactory;
 
 /**
@@ -181,87 +184,30 @@ public final class QueueHistory extends BaseObject implements QueueListener {
 
 	/** An event as the JSON line written */
 	public static String toJson(QueueEvent e) {
-		StringBuilder b = new StringBuilder(256).append('{');
-		field(b, "time", e.getTime());
-		field(b, "type", e.getType().name());
-		field(b, "id", e.getId());
-		field(b, "from", e.getFrom());
+		Map<String, Object> m = new LinkedHashMap<>();
+		m.put("time", e.getTime());
+		m.put("type", e.getType().name());
+		m.put("id", e.getId());
+		m.put("from", e.getFrom());
 		if (e.getRecipient() != null) {
-			field(b, "recipient", e.getRecipient());
-			field(b, "status", e.getStatus());
-			field(b, "result", e.getResult());
+			m.put("recipient", e.getRecipient());
+			m.put("status", e.getStatus());
+			m.put("result", e.getResult());
 			if (e.getRemoteMta() != null) {
-				field(b, "remoteMta", e.getRemoteMta());
+				m.put("remoteMta", e.getRemoteMta());
 			}
-			field(b, "attempts", e.getAttempts());
+			m.put("attempts", e.getAttempts());
 			if (e.getNextAttempt() > 0) {
-				field(b, "nextAttempt", e.getNextAttempt());
+				m.put("nextAttempt", e.getNextAttempt());
 			}
 		} else {
-			field(b, "recipients", e.getRecipients());
+			m.put("recipients", e.getRecipients());
 		}
-		field(b, "size", e.getSize());
+		m.put("size", e.getSize());
 		if (e.getSubmitter() != null) {
-			field(b, "submitter", e.getSubmitter());
+			m.put("submitter", e.getSubmitter());
 		}
-		field(b, "inbound", e.isInbound());
-		return b.append('}').toString();
-	}
-
-	private static void field(StringBuilder b, String name, Object value) {
-		if (b.length() > 1) {
-			b.append(',');
-		}
-		string(b, name);
-		b.append(':');
-		if (value == null) {
-			b.append("null");
-		} else if (value instanceof Number || value instanceof Boolean) {
-			b.append(value);
-		} else if (value instanceof List) {
-			b.append('[');
-			boolean first = true;
-			for (Object o : (List<?>) value) {
-				if (!first) {
-					b.append(',');
-				}
-				first = false;
-				string(b, String.valueOf(o));
-			}
-			b.append(']');
-		} else {
-			string(b, value.toString());
-		}
-	}
-
-	private static void string(StringBuilder b, String s) {
-		b.append('"');
-		for (int i = 0; i < s.length(); i++) {
-			char c = s.charAt(i);
-			switch (c) {
-			case '"':
-				b.append("\\\"");
-				break;
-			case '\\':
-				b.append("\\\\");
-				break;
-			case '\n':
-				b.append("\\n");
-				break;
-			case '\r':
-				b.append("\\r");
-				break;
-			case '\t':
-				b.append("\\t");
-				break;
-			default:
-				if (c < 0x20 || c == 0x2028 || c == 0x2029) {
-					b.append(String.format("\\u%04x", (int) c));
-				} else {
-					b.append(c);
-				}
-			}
-		}
-		b.append('"');
+		m.put("inbound", e.isInbound());
+		return PlainJson.write(m);
 	}
 }

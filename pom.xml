@@ -79,6 +79,18 @@
 	</distributionManagement>
 
 	<dependencies>
+		<!-- The JSON API (Json, PlainJson) and the implementation it finds when it runs -->
+		<dependency>
+			<groupId>us.bringardner.parley</groupId>
+			<artifactId>parley-json-api</artifactId>
+			<version>${project.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>us.bringardner.parley</groupId>
+			<artifactId>parley-json</artifactId>
+			<version>${project.version}</version>
+			<scope>runtime</scope>
+		</dependency>
 		<!-- Used directly: BaseObject and LogLevel (logging, settings) -->
 		<dependency>
 			<groupId>us.bringardner.parley</groupId>

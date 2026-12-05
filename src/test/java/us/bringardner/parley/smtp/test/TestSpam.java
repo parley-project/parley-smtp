@@ -281,7 +281,8 @@ public class TestSpam {
 	@Test
 	public void rspamdFailuresAreExceptions() throws Exception {
 		for (String[] bad : new String[][] { { "500", "{}" }, { "200", "not json" }, { "200", "{\"action\":\"reject\"}" },
-				{ "200", "{\"score\":1,\"action\":\"surprise\"}" } }) {
+				{ "200", "{\"score\":1,\"action\":\"surprise\"}" }, { "200", "{\"score\":\"1\",\"action\":\"reject\"}" },
+				{ "200", "[1]" }, { "200", "{\"score\":1e999,\"action\":\"reject\"}" } }) {
 			HttpServer h = rspamd(bad[1], Integer.parseInt(bad[0]), new AtomicReference<>(), new AtomicReference<>());
 			try {
 				Map<String, String> s = new HashMap<>();

@@ -2,6 +2,10 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-05: parley-json)
+
+- **JSON comes from parley-json-api** (with parley-json as the implementation at run time) instead of a private parser in `spam/Json`, which is removed. The history lines are written with `PlainJson` (the same text as before). rspamd's answer is read with the `Json` tree API, so a whole-number score (`"score":0`) is a number, as it always was, and a duplicate member name or a number out of range in the answer is now an error (the old parser took the last duplicate).
+
 ### Changed (2026-12-02: the DataStore)
 
 - **`FILE_SOURCE_PROP` is removed**, with the `fileSource` setting; the SMTP server's root is a path inside the suite's DataStore (`parley.mail.dataStore`, see parley-mail).

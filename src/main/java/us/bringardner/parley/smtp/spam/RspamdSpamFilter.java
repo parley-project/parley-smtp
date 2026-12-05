@@ -11,10 +11,19 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Map;
 import java.util.Set;
 
 import us.bringardner.parley.files.ConnectionSetting;
+import us.bringardner.parley.json.Json;
+import us.bringardner.parley.json.JsonAssertionException;
+import us.bringardner.parley.json.JsonNull;
+import us.bringardner.parley.json.JsonNumber;
+import us.bringardner.parley.json.JsonObject;
+import us.bringardner.parley.json.JsonParseException;
+import us.bringardner.parley.json.JsonString;
+import us.bringardner.parley.json.JsonValue;
 
 /**
  * Rspamd (rspamd.com) over its HTTP API: the message is posted to {@code <url>/checkv2} with the
@@ -233,19 +242,40 @@ public final class RspamdSpamFilter implements SpamFilter {
 	}
 
 	/** The verdict in rspamd's JSON answer. */
-	@SuppressWarnings("unchecked")
 	static SpamVerdict parse(String json) throws IOException {
-		Object o = Json.parse(json);
-		if (!(o instanceof Map)) {
+		JsonValue root;
+		try {
+			root = Json.parse(json);
+		} catch (JsonParseException e) {
+			throw new IOException("rspamd's answer isn't JSON: " + e.getMessage(), e);
+		}
+		if (!(root instanceof JsonObject)) {
 			throw new IOException("rspamd's answer isn't a JSON object");
 		}
-		Map<String, Object> m = (Map<String, Object>) o;
-		if (!(m.get("score") instanceof Double)) {
+		Optional<JsonValue> scoreValue = root.getOrAbsent("score");
+		if (!scoreValue.isPresent() || !(scoreValue.get() instanceof JsonNumber)) {
 			throw new IOException("rspamd's answer has no score");
 		}
-		double score = (Double) m.get("score");
-		double required = m.get("required_score") instanceof Double ? (Double) m.get("required_score") : 0;
-		String action = String.valueOf(m.get("action")).toLowerCase(Locale.ROOT);
+		double score;
+		double required = 0;
+		try {
+			score = scoreValue.get().toDouble();
+			Optional<JsonValue> requiredValue = root.getOrAbsent("required_score");
+			if (requiredValue.isPresent() && requiredValue.get() instanceof JsonNumber) {
+				required = requiredValue.get().toDouble();
+			}
+		} catch (JsonAssertionException e) {
+			throw new IOException("rspamd's answer has a number out of range: " + e.getMessage(), e);
+		}
+		Optional<JsonValue> actionValue = root.getOrAbsent("action");
+		String action;
+		if (!actionValue.isPresent() || actionValue.get() instanceof JsonNull) {
+			action = "null";
+		} else if (actionValue.get() instanceof JsonString) {
+			action = actionValue.get().string().toLowerCase(Locale.ROOT);
+		} else {
+			action = actionValue.get().toString().toLowerCase(Locale.ROOT);
+		}
 		SpamVerdict.Action a;
 		switch (action) {
 		case "reject":
@@ -266,8 +296,9 @@ public final class RspamdSpamFilter implements SpamFilter {
 			throw new IOException("rspamd gave the unknown action '" + action + "'");
 		}
 		List<String> symbols = new ArrayList<>();
-		if (m.get("symbols") instanceof Map) {
-			symbols.addAll(((Map<String, Object>) m.get("symbols")).keySet());
+		Optional<JsonValue> symbolValues = root.getOrAbsent("symbols");
+		if (symbolValues.isPresent() && symbolValues.get() instanceof JsonObject) {
+			symbols.addAll(symbolValues.get().members().keySet());
 		}
 		return new SpamVerdict(score, required, a != SpamVerdict.Action.ACCEPT, a, symbols);
 	}
