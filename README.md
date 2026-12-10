@@ -129,8 +129,8 @@ The server follows RFC 5321 and its pending revision, draft-ietf-emailcore-rfc53
 
 ### Users and logins
 
-Who may log in, and who the local users are, comes from a parley-iam `UserRegistry`: parley-mail's shared
-`parley.mail.users` file, one named with `parley.mail.smtp.authenticationProvider`, or one given with
+Who may log in, and who the local users are, comes from a parley-iam `UserRegistry`: the one the shared
+setting `parley.iam.registry` names (for a user file, `parley.iam.registry.file`), one named with `parley.mail.smtp.authenticationProvider`, or one given with
 `setUserRegistry()`. A relay server with no registry still receives mail for aliases and `postmaster`, but no one can
 log in and there are no local users; AUTH with no registry is a configuration error, not a refused login.
 
@@ -326,7 +326,7 @@ There is no fallback from one prefix to another, and no setting is taken from an
 | `parley.mail.smtp.arc.verify` | true | Validate the ARC chains of incoming mail |
 | `parley.mail.smtp.serverId` | host, name and port | This server's id among those sharing the store |
 | `parley.mail.smtp.keyStoreName`, `parley.mail.smtp.keyStorePassword`, `parley.mail.smtp.keyStoreType` | none | Key store for STARTTLS and port 465 |
-| `parley.mail.smtp.*` | | Also the limits of parley-core's `AbstractCoreServer` (`maxConnections`, `maxLoginAttempts`, ...) and the user registry (`authenticationProvider`, and its own settings, such as parley-net's `FileUserRegistry`'s `userFile`; or the suite's `parley.mail.users`). |
+| `parley.mail.smtp.*` | | Also the limits of parley-core's `AbstractCoreServer` (`maxConnections`, `maxLoginAttempts`, ...) and the user registry (`authenticationProvider`, and its own settings, such as parley-net's `FileUserRegistry`'s `file`; or the suite's `parley.iam.registry`). |
 
 Whether a server is a relay or a submission server comes from how it is made (its provider, or
 `new SmtpServer(port, name, secure, submission)`), never from a setting.

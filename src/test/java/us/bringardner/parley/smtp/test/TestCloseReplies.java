@@ -20,7 +20,7 @@ public class TestCloseReplies {
 	@ErrorsExpected
 	@Test
 	public void stoppingTheServerIs421ShuttingDown() throws Exception {
-		System.setProperty("parley.mail.smtp." + FileUserRegistry.PROP_FILE_NAME, ACL_FILE);
+		System.setProperty("parley.mail.smtp." + FileUserRegistry.PROPERTY_FILE, ACL_FILE);
 		System.setProperty("parley.mail.smtp." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getName());
 		FileSource root = FileSourceFactory.getDefaultFactory().createTempDirectory("ccClose");
 		SmtpServer s = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
