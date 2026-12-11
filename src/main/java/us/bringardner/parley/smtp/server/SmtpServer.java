@@ -627,6 +627,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			logWarn("This server has no user registry, so it has no local domains");
 			return java.util.Collections.emptySet();
 		}
+		registry.refresh(); // the admin has just changed the registry; a file registry reads it again only now and then
 		return registry.findDomains();
 	}
 
