@@ -133,7 +133,7 @@ public class TestFileSourceSettings {
 		write(fs, "/keys/a.pem", DkimKeys.toPem(kp.getPrivate()));
 		FileSource root = fs.createFileSource("/store");
 		root.mkdirs();
-		MailStoreSetup.setUp(root, "mx.a.test", "a.test", "aliases", "/etc/aliases.txt", "dkim.keys", "a.test:s1:/keys/a.pem");
+		MailStoreSetup.setUp(root, "mx.a.test", "aliases", "/etc/aliases.txt", "dkim.keys", "a.test:s1:/keys/a.pem");
 
 		SmtpServer s = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
 		try {

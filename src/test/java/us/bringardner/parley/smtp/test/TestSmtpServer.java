@@ -133,7 +133,7 @@ public class TestSmtpServer {
 	private static SmtpServer server(FileSource root, String host, String domain) throws IOException {
 		SmtpServer s = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
 		s.setMaildropRoot(root);
-		MailStoreSetup.setUp(root, host, domain); // as an administrator would
+		MailStoreSetup.setUp(root, host); // as an administrator would
 		s.setHostname(host);
 		s.getDeliveryConfig().getLocalDomains().clear();
 		s.addLocalDomain(domain);

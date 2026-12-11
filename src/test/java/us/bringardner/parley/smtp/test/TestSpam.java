@@ -631,7 +631,7 @@ public class TestSpam {
 		rootB = FileSourceFactory.getDefaultFactory().createTempDirectory("spamB");
 		b = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
 		b.setMaildropRoot(rootB);
-		MailStoreSetup.setUp(rootB, "mx.b.test", "b.test");
+		MailStoreSetup.setUp(rootB, "mx.b.test");
 		b.setHostname("mx.b.test");
 		b.getDeliveryConfig().getLocalDomains().clear();
 		b.addLocalDomain("b.test");

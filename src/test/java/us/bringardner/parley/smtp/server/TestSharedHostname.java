@@ -61,7 +61,7 @@ public class TestSharedHostname {
 		}
 		System.setProperty("parley.mail.root", new File(dir, "mail").getPath());
 		FileSource mail = FileSourceFactory.getDefaultFactory().createFileSource(new File(dir, "mail").getPath());
-		MailStoreSetup.setUp(mail, "mx.localhost", "localhost");
+		MailStoreSetup.setUp(mail, "mx.localhost");
 	}
 
 	@AfterEach
@@ -121,7 +121,6 @@ public class TestSharedHostname {
 	public void aQueueWithoutAHostnameIsFine() throws Exception {
 		FileSource mail = FileSourceFactory.getDefaultFactory().createFileSource(new File(dir, "mail").getPath());
 		java.util.Properties q = new java.util.Properties();
-		q.setProperty("domains", "localhost");
 		us.bringardner.parley.smtp.queue.MailQueue.writeSettings(mail.getChild(SmtpServer.QUEUE_DIRECTORY), q);
 		System.setProperty("parley.mail.smtp.hostname", "mx2.example.test");
 		SmtpServer s = new SmtpServer(0, "t", false, false);

@@ -1,5 +1,6 @@
 package us.bringardner.parley.smtp.server;
 
+import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.net.server.ServerMain;
 import us.bringardner.parley.mail.server.AbstractMailServer;
 import java.io.IOException;
@@ -362,7 +363,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	 * Use the queue's own settings ({@link MailQueue#SETTINGS_FILE}): how its mail is delivered.
 	 * Every server that uses the queue reads the same ones.
 	 *
-	 * @throws IOException if a required one is missing (hostname, domains) or one is wrong
+	 * @throws IOException if a required one is wrong, or the registry can't list the domains
 	 */
 	private void useQueueSettings(java.util.Properties q, FileSource queueDir) throws IOException {
 		String where = " (" + queueDir.getAbsolutePath() + "/" + MailQueue.SETTINGS_FILE + ")";
@@ -381,8 +382,9 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			logWarn("The mail queue's hostname" + where + " is no longer read: this server's own " + propertyName("hostname")
 					+ " is the name it gives in HELO, bounces and reports. Remove it.");
 		}
-		if (queueSetting(q, "domains") == null) {
-			throw new IOException("The mail queue's domains aren't set" + where);
+		if (queueSetting(q, "domains") != null) {
+			// the domains are principals in the user registry now (they are not kept in the queue's settings)
+			logWarn("The mail queue's domains" + where + " are no longer read: the local domains are the domains in the user registry. Remove it.");
 		}
 		String pw = queueSetting(q, "smartHost.password");
 		if (pw != null && !us.bringardner.parley.files.credentials.CredentialRef.isReference(pw)) {
@@ -418,10 +420,8 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		if (host != null) {
 			c.setHostname(host);
 		}
-		for (String d : queueSetting(q, "domains").split(",")) {
-			if (!d.trim().isEmpty()) {
-				c.addLocalDomain(d.trim());
-			}
+		for (String d : registryDomains()) {
+			c.addLocalDomain(d);
 		}
 		String tmp = queueSetting(q, "postmaster");
 		if (tmp != null) {
@@ -599,23 +599,35 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	}
 
 	/**
-	 * Read the queue's domains, aliases file, DKIM keys and spam settings again ({@link MailQueue#reload()}) and use
+	 * The local domains: the names of the domains in the user registry ({@link UserRegistry#findDomains()}).
+	 *
+	 * @throws IOException if the registry can't say right now
+	 */
+	private List<String> registryDomains() throws IOException {
+		List<String> ret = new ArrayList<>();
+		UserRegistry registry = getUserRegistry();
+		if (registry == null) {
+			logWarn("This server has no user registry, so it has no local domains");
+			return ret;
+		}
+		for (us.bringardner.parley.iam.ParleyPrincipal d : registry.findDomains()) {
+			String name = d.getName().trim();
+			if (!name.isEmpty()) {
+				ret.add(name);
+			}
+		}
+		return ret;
+	}
+
+	/**
+	 * Read the domains from the user registry, the aliases file, DKIM keys and spam settings again ({@link MailQueue#reload()}) and use
 	 * them at once; a mail being received or delivered sees the old ones or the new ones. Every one is
 	 * read before any is used, so nothing changes when one can't be read.
 	 */
 	private String reloadQueueSettings(FileSource dir) throws IOException {
 		String where = " (" + dir.getAbsolutePath() + "/" + MailQueue.SETTINGS_FILE + ")";
 		java.util.Properties q = MailQueue.readSettings(dir);
-		String domains = queueSetting(q, "domains");
-		if (domains == null) {
-			throw new IOException("The mail queue's domains aren't set" + where);
-		}
-		List<String> domainList = new ArrayList<>();
-		for (String d : domains.split(",")) {
-			if (!d.trim().isEmpty()) {
-				domainList.add(d.trim());
-			}
-		}
+		List<String> domainList = registryDomains();
 		java.util.Map<String, List<String>> aliasMap = java.util.Collections.emptyMap();
 		String aliases = queueSetting(q, "aliases");
 		if (aliases != null) {

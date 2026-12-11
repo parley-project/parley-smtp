@@ -12,19 +12,19 @@ import us.bringardner.parley.smtp.server.SmtpServer;
 /**
  * What an administrator does once for a new mail store, for the tests: the store's settings
  * (servers in one JVM share it, as two processes on a host would: sharing=host) and the default
- * queue's settings (hostname, domains).
+ * queue's settings (hostname). The local domains are not a setting: they are the domains in the
+ * user registry the server uses.
  */
 public final class MailStoreSetup {
 
 	private MailStoreSetup() {
 	}
 
-	/** The store's settings and the default queue's, with this hostname and these domains (comma separated) */
-	public static void setUp(FileSource root, String hostname, String domains, String... queueSettings) throws IOException {
+	/** The store's settings and the default queue's, with this hostname */
+	public static void setUp(FileSource root, String hostname, String... queueSettings) throws IOException {
 		MailLocks.writeStoreSettings(root, Sharing.HOST);
 		Properties q = new Properties();
 		q.setProperty("hostname", hostname);
-		q.setProperty("domains", domains);
 		for (int i = 0; i + 1 < queueSettings.length; i += 2) {
 			q.setProperty(queueSettings[i], queueSettings[i + 1]);
 		}
