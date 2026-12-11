@@ -620,15 +620,12 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		return ret;
 	}
 
-	/** The domains of the user registry, read now (a user file is read again only now and then) */
+	/** The domains of the user registry */
 	private java.util.Set<us.bringardner.parley.iam.ParleyPrincipal> registryDomainPrincipals() throws IOException {
 		UserRegistry registry = getUserRegistry();
 		if (registry == null) {
 			logWarn("This server has no user registry, so it has no local domains");
 			return java.util.Collections.emptySet();
-		}
-		if (registry instanceof us.bringardner.parley.net.server.FileUserRegistry) {
-			((us.bringardner.parley.net.server.FileUserRegistry) registry).reloadNow();
 		}
 		return registry.findDomains();
 	}
