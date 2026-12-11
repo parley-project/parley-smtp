@@ -38,11 +38,14 @@ public final class LocalDelivery {
 		public final FileSource inbox;
 		/** For an alias: its members (user names or addresses). */
 		public final List<String> members;
+		/** For a user: the addresses that get a copy too ({@link DeliveryConfig#FORWARD}), or null. */
+		public final List<String> forwards;
 
-		Target(String user, FileSource inbox, List<String> members) {
+		Target(String user, FileSource inbox, List<String> members, List<String> forwards) {
 			this.user = user;
 			this.inbox = inbox;
 			this.members = members;
+			this.forwards = forwards;
 		}
 	}
 
@@ -94,16 +97,18 @@ public final class LocalDelivery {
 	}
 
 	/**
-	 * @param aliasesFirst every key's alias before any key's user (so an alias needs no lookup in
-	 *                     the user list, which may be unable to answer); else each key's alias, then
+	 * @param aliasesFirst every key's alias before any key's user; else each key's alias, then
 	 *                     its user, in turn (as find(String) always did)
 	 */
 	private Target find(List<String> keys, String localPart, boolean aliasesFirst) throws IOException {
 		if (aliasesFirst) {
-			for (String k : keys) {
-				Target t = findAlias(k);
-				if (t != null) {
-					return t;
+			// the aliases a program gave first: they need no question to the registry, which may not be able to answer
+			for (boolean useRegistry : new boolean[] { false, true }) {
+				for (String k : keys) {
+					Target t = findAlias(k, useRegistry);
+					if (t != null) {
+						return t;
+					}
 				}
 			}
 		}
@@ -115,7 +120,7 @@ public final class LocalDelivery {
 		}
 		if (localPart.equalsIgnoreCase("postmaster")) {
 			Target pm = config.getPostmaster().equalsIgnoreCase("postmaster") ? null : findExact(config.getPostmaster());
-			return pm != null ? pm : new Target("postmaster", inbox("postmaster"), null);
+			return pm != null ? pm : new Target("postmaster", inbox("postmaster"), null, null);
 		}
 		return null;
 	}
@@ -125,9 +130,13 @@ public final class LocalDelivery {
 		return t != null ? t : findUser(name);
 	}
 
-	private Target findAlias(String name) {
-		List<String> alias = config.getAliases().get(name.toLowerCase(Locale.ROOT));
-		return alias == null ? null : new Target(null, null, alias);
+	private Target findAlias(String name) throws IOException {
+		return findAlias(name, true);
+	}
+
+	private Target findAlias(String name, boolean useRegistry) throws IOException {
+		List<String> alias = config.findAliasMembers(name, useRegistry);
+		return alias == null ? null : new Target(null, null, alias, null);
 	}
 
 	private Target findUser(String name) throws IOException {
@@ -147,7 +156,22 @@ public final class LocalDelivery {
 			return null;
 		}
 		Object param = p.getAttribute(PARAMETER_MAILDROP);
-		return new Target(p.getName(), inbox(param != null ? param.toString() : p.getName()), null);
+		return new Target(p.getName(), inbox(param != null ? param.toString() : p.getName()), null, forwards(p));
+	}
+
+	/** The addresses a user's mail is forwarded to, or null for none */
+	private static List<String> forwards(ParleyPrincipal p) {
+		Object f = p.getAttribute(DeliveryConfig.FORWARD);
+		if (f == null) {
+			return null;
+		}
+		List<String> ret = new ArrayList<>();
+		for (String a : f.toString().split(";")) {
+			if (!a.trim().isEmpty()) {
+				ret.add(a.trim());
+			}
+		}
+		return ret.isEmpty() ? null : ret;
 	}
 
 	FileSource inbox(String path) throws IOException {

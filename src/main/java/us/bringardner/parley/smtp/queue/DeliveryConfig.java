@@ -1,5 +1,6 @@
 package us.bringardner.parley.smtp.queue;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -11,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 import us.bringardner.parley.files.FileSource;
+import us.bringardner.parley.iam.ParleyPrincipal;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.smtp.dkim.Arc;
 import us.bringardner.parley.smtp.dkim.Dkim;
@@ -42,7 +44,7 @@ public class DeliveryConfig {
 	private volatile Set<String> localDomains = new CopyOnWriteArraySet<>();
 	private FileSource maildropRoot;
 	private UserRegistry userRegistry;
-	/** Replaced whole by {@link #setAliases} (a reload), so a reader sees the old aliases or the new ones */
+	/** Aliases a program gives with {@link #addAlias}; an empty map when the registry has them all */
 	private volatile Map<String, List<String>> aliases = new ConcurrentHashMap<>();
 	private String postmaster = "postmaster";
 	private boolean createDefaultMailboxes = true;
@@ -169,7 +171,7 @@ public class DeliveryConfig {
 		this.userRegistry = userRegistry;
 	}
 
-	/** Aliases by lower-case local part: local user names or full addresses. */
+	/** The aliases given by {@link #addAlias} (by lower-case local part: local user names or full addresses); the registry's are found by {@link #findAliasMembers}. */
 	public Map<String, List<String>> getAliases() {
 		return aliases;
 	}
@@ -182,32 +184,69 @@ public class DeliveryConfig {
 	}
 
 	/**
-	 * Use these aliases (by lower-case local part or address), in place of the ones there were, all
-	 * at once.
+	 * The attribute that gives a user or group an alias: {@code alias.} and the alias (a lower-case
+	 * local part or full address) is the attribute's name, and its value is {@code true}. A
+	 * principal has as many as it likes, and the registry finds who has one by that name.
 	 *
 	 * @since 2.0.0
 	 */
-	public void setAliases(Map<String, List<String>> map) {
-		Map<String, List<String>> m = new ConcurrentHashMap<>();
-		for (Map.Entry<String, List<String>> e : map.entrySet()) {
-			m.put(e.getKey().toLowerCase(Locale.ROOT), new ArrayList<>(e.getValue()));
-		}
-		aliases = m;
-	}
+	public static final String ALIAS_PREFIX = "alias.";
 
 	/**
-	 * Read an aliases file: lines like {@code sales: tony, jose@example.com};
-	 * "#" starts a comment.
+	 * The attribute that forwards a user's mail: addresses (outside the registry, or inside it)
+	 * separated by {@code ;}. A copy goes to each, and the user's own mailbox keeps the mail too.
+	 *
+	 * @since 2.0.0
 	 */
-	public void loadAliases(String text) {
-		for (Map.Entry<String, List<String>> e : parseAliases(text).entrySet()) {
-			addAlias(e.getKey(), e.getValue().toArray(new String[0]));
-		}
+	public static final String FORWARD = "forward";
+
+	/**
+	 * The members of an alias: the users that have it as an attribute ({@link #ALIAS_PREFIX}), the
+	 * members of a group that has it. An alias a program gave with {@link #addAlias} is that alone.
+	 *
+	 * @param key a lower-case local part or full address
+	 * @return the members (user names or addresses), or null when nothing has this alias
+	 * @throws IOException when the user registry can't answer now
+	 * @since 2.0.0
+	 */
+	public List<String> findAliasMembers(String key) throws IOException {
+		return findAliasMembers(key, true);
 	}
 
 	/**
-	 * The aliases of an aliases file's text ({@link #loadAliases}), by lower-case alias, in the
-	 * file's order
+	 * As {@link #findAliasMembers(String)}; with USEREGISTRY false only an alias a program gave is
+	 * found (no question is put to the registry, which may not be able to answer).
+	 */
+	public List<String> findAliasMembers(String key, boolean useRegistry) throws IOException {
+		String k = key.toLowerCase(Locale.ROOT);
+		List<String> ret = null;
+		List<String> fixed = aliases.get(k);
+		if (fixed != null) {
+			return new ArrayList<>(fixed); // given by a program: no need to ask the registry
+		}
+		UserRegistry registry = useRegistry ? userRegistry : null;
+		if (registry != null) {
+			for (ParleyPrincipal holder : registry.findByAttribute(ALIAS_PREFIX + k, "true")) {
+				if (ret == null) {
+					ret = new ArrayList<>();
+				}
+				if (holder.getKind() == UserRegistry.Kind.GROUP) {
+					for (ParleyPrincipal m : registry.findMembers(holder)) {
+						if (m.getKind() == UserRegistry.Kind.USER && !ret.contains(m.getName())) {
+							ret.add(m.getName());
+						}
+					}
+				} else if (!ret.contains(holder.getName())) {
+					ret.add(holder.getName());
+				}
+			}
+		}
+		return ret;
+	}
+
+	/**
+	 * The aliases of an aliases file's text, by lower-case alias, in the file's order (what an old
+	 * aliases file is read as, to be moved into the user registry)
 	 *
 	 * @since 2.0.0
 	 */

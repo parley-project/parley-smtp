@@ -580,7 +580,7 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 	 * <p>
 	 * The user's own address: a user name that is a full address matches it (a {@code +detail}
 	 * is ignored); a bare user name ({@code tony}) matches that local part at every local domain.
-	 * An alias is one of the aliases file's lines, looked up as local delivery does (the full
+	 * An alias is one a user or group has ({@link DeliveryConfig#ALIAS_PREFIX}), looked up as local delivery does (the full
 	 * address, then the local part at a local domain; each with and without {@code +detail}); it
 	 * lists the user when one of its members is the user's name, or the user's address at the
 	 * alias's domain. Aliases are not followed into other aliases.
@@ -607,7 +607,6 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 		if (isUser(user, base, domain, localDomain)) {
 			return AuthorizationResult.allowed(user + " sends as its own address");
 		}
-		Map<String, List<String>> aliases = config.getAliases();
 		List<String> keys = new ArrayList<>(4);
 		keys.add(local + "@" + domain);
 		keys.add(base + "@" + domain);
@@ -616,7 +615,12 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 			keys.add(base);
 		}
 		for (String key : keys) {
-			List<String> members = aliases.get(key);
+			List<String> members;
+			try {
+				members = config.findAliasMembers(key);
+			} catch (IOException ex) {
+				return AuthorizationResult.unavailable("the user registry can't answer now: " + ex.getMessage());
+			}
 			if (members == null) {
 				continue;
 			}

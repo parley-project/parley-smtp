@@ -939,32 +939,22 @@ public class MailQueue extends BaseObject {
 				succeeded.add(r);
 				actions.add("expanded");
 			}
-			for (String m : target.members) {
-				MailAddress a;
-				try {
-					a = m.indexOf('@') > 0 ? MailAddress.parse(m, true) : new MailAddress(m, r.address.getDomain());
-				} catch (IllegalArgumentException ex) {
-					logWarn("Invalid alias member " + m);
-					continue;
-				}
-				QueuedRecipient q = new QueuedRecipient(a, r.orcpt != null ? r.orcpt : "rfc822;" + r.address,
-						r.notify == null ? null : EnumSet.copyOf(r.notify));
-				if (q.notify != null) {
-					q.notify.remove(QueuedRecipient.Notify.SUCCESS); // reported as "expanded"
-					if (q.notify.isEmpty()) {
-						q.notify.add(QueuedRecipient.Notify.NEVER);
-					}
-				}
-				q.depth = r.depth + 1;
-				e.recipients.add(q);
-			}
+			addMembers(e, r, target.members);
 			return;
 		}
 		try {
 			local.deliver(e, content, r.address, target);
+			if (target.forwards != null) {
+				// a copy goes on to each address the user forwards to; the user's mailbox has it too
+				if (r.depth >= MAX_ALIAS_DEPTH) {
+					logWarn("Not forwarding for " + target.user + ": too deep");
+				} else {
+					addMembers(e, r, target.forwards);
+				}
+			}
 			r.status = QueuedRecipient.Status.DELIVERED;
 			r.lastStatus = "2.0.0";
-			r.lastResult = "delivered to " + target.user;
+			r.lastResult = "delivered to " + target.user + (target.forwards == null ? "" : " and forwarded to " + target.forwards);
 			if (r.wants(QueuedRecipient.Notify.SUCCESS)) {
 				succeeded.add(r);
 				actions.add("delivered");
@@ -973,6 +963,29 @@ public class MailQueue extends BaseObject {
 			r.lastStatus = "4.2.0";
 			r.lastResult = "Local delivery failed: " + ex.getMessage();
 			retryLater(e, r, now);
+		}
+	}
+
+	/** Queue a recipient for each member of an alias (or each address a user forwards to), one level deeper. */
+	private void addMembers(QueueEntry e, QueuedRecipient r, List<String> members) {
+		for (String m : members) {
+			MailAddress a;
+			try {
+				a = m.indexOf('@') > 0 ? MailAddress.parse(m, true) : new MailAddress(m, r.address.getDomain());
+			} catch (IllegalArgumentException ex) {
+				logWarn("Invalid alias member " + m);
+				continue;
+			}
+			QueuedRecipient q = new QueuedRecipient(a, r.orcpt != null ? r.orcpt : "rfc822;" + r.address,
+					r.notify == null ? null : EnumSet.copyOf(r.notify));
+			if (q.notify != null) {
+				q.notify.remove(QueuedRecipient.Notify.SUCCESS); // reported as "expanded"
+				if (q.notify.isEmpty()) {
+					q.notify.add(QueuedRecipient.Notify.NEVER);
+				}
+			}
+			q.depth = r.depth + 1;
+			e.recipients.add(q);
 		}
 	}
 

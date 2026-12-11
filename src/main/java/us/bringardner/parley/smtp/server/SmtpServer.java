@@ -353,6 +353,16 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		RENAMED_QUEUE_SETTINGS = java.util.Collections.unmodifiableMap(m);
 	}
 
+	/** Queue settings the user registry took over, and where each one is now */
+	private static final java.util.Map<String, String> OLD_QUEUE_SETTING_NOW;
+	static {
+		java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
+		m.put("aliases", "an alias is an attribute of the users and groups that have it (alias.NAME=true), and a user's forward attribute forwards");
+		m.put("dkim.keys", "a domain's key is its dkim.selector and dkim.key attributes in the user registry");
+		m.put("dkim.shared", "the shared key is the primary domain's (the domain with the primary attribute)");
+		OLD_QUEUE_SETTING_NOW = java.util.Collections.unmodifiableMap(m);
+	}
+
 	/** A queue setting, or null */
 	private static String queueSetting(java.util.Properties q, String name) {
 		String v = q.getProperty(name);
@@ -381,6 +391,11 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			// the queue is shared by every machine that uses the store, so one name there can't be each machine's own
 			logWarn("The mail queue's hostname" + where + " is no longer read: this server's own " + propertyName("hostname")
 					+ " is the name it gives in HELO, bounces and reports. Remove it.");
+		}
+		for (String old : new String[] { "aliases", "dkim.keys", "dkim.shared" }) {
+			if (queueSetting(q, old) != null) {
+				logWarn("The mail queue's " + old + where + " is no longer read: " + OLD_QUEUE_SETTING_NOW.get(old) + ". Remove it.");
+			}
 		}
 		if (queueSetting(q, "domains") != null) {
 			// the domains are principals in the user registry now (they are not kept in the queue's settings)
@@ -426,14 +441,6 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		String tmp = queueSetting(q, "postmaster");
 		if (tmp != null) {
 			c.setPostmaster(tmp);
-		}
-		String aliases = queueSetting(q, "aliases");
-		if (aliases != null) {
-			try (InputStream in = getFileSourceFactory().resolve(aliases).getInputStream()) {
-				c.loadAliases(new String(in.readAllBytes(), StandardCharsets.UTF_8));
-			} catch (IOException e) {
-				logError("Can't read the aliases file " + FileSourceFactory.safe(aliases), e);
-			}
 		}
 		tmp = queueSetting(q, "smartHost");
 		if (tmp != null) {
@@ -503,19 +510,18 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			c.getSpf().setDns(r::records);
 			c.getDmarc().setDns(r::txt);
 		}
-		tmp = queueSetting(q, "dkim.keys");
-		if (tmp != null) {
-			try {
-				c.getDkim().addSigners(tmp, queueSetting(q, "dkim.headers"), getFileSourceFactory());
-			} catch (IOException | GeneralSecurityException | RuntimeException e) {
-				logError("Can't load the DKIM keys (dkim.keys" + where + "); mail is sent unsigned", e);
+		try {
+			// added to any a program gave
+			List<DkimSigner> signers = registryDkimSigners(queueSetting(q, "dkim.headers"));
+			for (DkimSigner signer : signers) {
+				c.getDkim().addSigner(signer);
 			}
-		}
-		tmp = queueSetting(q, "dkim.shared");
-		c.getDkim().setShared(tmp);
-		if (tmp != null && c.getDkim().sharedSignerFor(tmp) == null) {
-			logError("The shared DKIM key's domain " + tmp + " has no key in dkim.keys" + where
-					+ "; mail from local domains without a key of their own is sent unsigned");
+			String shared = sharedDkimDomain(signers);
+			if (shared != null) {
+				c.getDkim().setShared(shared);
+			}
+		} catch (IOException | GeneralSecurityException | RuntimeException e) {
+			logError("Can't load the DKIM keys of the domains; mail is sent unsigned", e);
 		}
 		Arc arc = c.getArc();
 		tmp = queueSetting(q, "arc.seal");
@@ -605,16 +611,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	 */
 	private List<String> registryDomains() throws IOException {
 		List<String> ret = new ArrayList<>();
-		UserRegistry registry = getUserRegistry();
-		if (registry == null) {
-			logWarn("This server has no user registry, so it has no local domains");
-			return ret;
-		}
-		if (registry instanceof us.bringardner.parley.net.server.FileUserRegistry) {
-			// a user file is read again only now and then; reading the domains is asked for now (a reload, a start)
-			((us.bringardner.parley.net.server.FileUserRegistry) registry).reloadNow();
-		}
-		for (us.bringardner.parley.iam.ParleyPrincipal d : registry.findDomains()) {
+		for (us.bringardner.parley.iam.ParleyPrincipal d : registryDomainPrincipals()) {
 			String name = d.getName().trim();
 			if (!name.isEmpty()) {
 				ret.add(name);
@@ -623,8 +620,66 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		return ret;
 	}
 
+	/** The domains of the user registry, read now (a user file is read again only now and then) */
+	private java.util.Set<us.bringardner.parley.iam.ParleyPrincipal> registryDomainPrincipals() throws IOException {
+		UserRegistry registry = getUserRegistry();
+		if (registry == null) {
+			logWarn("This server has no user registry, so it has no local domains");
+			return java.util.Collections.emptySet();
+		}
+		if (registry instanceof us.bringardner.parley.net.server.FileUserRegistry) {
+			((us.bringardner.parley.net.server.FileUserRegistry) registry).reloadNow();
+		}
+		return registry.findDomains();
+	}
+
+	/** A domain's DKIM selector (an attribute of the domain) */
+	public static final String DKIM_SELECTOR = "dkim.selector";
+	/** A domain's DKIM private key: a file, as a path or a filesource: URL (an attribute of the domain) */
+	public static final String DKIM_KEY = "dkim.key";
+	/** The attribute of the primary domain: {@code true}; its key is the shared one */
+	public static final String PRIMARY = "primary";
+
 	/**
-	 * Read the domains from the user registry, the aliases file, DKIM keys and spam settings again ({@link MailQueue#reload()}) and use
+	 * The signers of the domains that have a key (dkim.selector and dkim.key); nothing is used until every key is read.
+	 *
+	 * @param headers the queue's dkim.headers, or null
+	 */
+	private List<DkimSigner> registryDkimSigners(String headers) throws IOException, GeneralSecurityException {
+		List<DkimSigner> ret = new ArrayList<>();
+		for (us.bringardner.parley.iam.ParleyPrincipal d : registryDomainPrincipals()) {
+			Object selector = d.getAttribute(DKIM_SELECTOR);
+			Object key = d.getAttribute(DKIM_KEY);
+			if (selector == null || key == null) {
+				continue;
+			}
+			DkimSigner signer = new DkimSigner(d.getName().trim().toLowerCase(Locale.ROOT), selector.toString().trim(),
+					us.bringardner.parley.smtp.dkim.DkimKeys.privateKey(getFileSourceFactory().resolve(key.toString().trim())));
+			if (headers != null && !headers.trim().isEmpty()) {
+				signer.setHeaders(java.util.Arrays.asList(headers.trim().split("\\s*[,:]\\s*")));
+			}
+			ret.add(signer);
+		}
+		return ret;
+	}
+
+	/** The primary domain when it has a key, else null: a domain without a key of its own signs with the primary's */
+	private String sharedDkimDomain(List<DkimSigner> signers) throws IOException {
+		for (us.bringardner.parley.iam.ParleyPrincipal d : registryDomainPrincipals()) {
+			if ("true".equalsIgnoreCase(String.valueOf(d.getAttribute(PRIMARY)))) {
+				String name = d.getName().trim().toLowerCase(Locale.ROOT);
+				for (DkimSigner s : signers) {
+					if (s.getDomain().equals(name)) {
+						return name;
+					}
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Read the domains and their DKIM keys from the user registry, and the spam settings, again ({@link MailQueue#reload()}) and use
 	 * them at once; a mail being received or delivered sees the old ones or the new ones. Every one is
 	 * read before any is used, so nothing changes when one can't be read.
 	 */
@@ -632,31 +687,16 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		String where = " (" + dir.getAbsolutePath() + "/" + MailQueue.SETTINGS_FILE + ")";
 		java.util.Properties q = MailQueue.readSettings(dir);
 		List<String> domainList = registryDomains();
-		java.util.Map<String, List<String>> aliasMap = java.util.Collections.emptyMap();
-		String aliases = queueSetting(q, "aliases");
-		if (aliases != null) {
-			try (InputStream in = getFileSourceFactory().resolve(aliases).getInputStream()) {
-				aliasMap = DeliveryConfig.parseAliases(new String(in.readAllBytes(), StandardCharsets.UTF_8));
-			} catch (IOException e) {
-				throw new IOException("Can't read the aliases file " + FileSourceFactory.safe(aliases) + ": " + e.getMessage(), e);
-			}
+		List<DkimSigner> signers;
+		try {
+			signers = registryDkimSigners(queueSetting(q, "dkim.headers"));
+		} catch (IOException | GeneralSecurityException | RuntimeException e) {
+			throw new IOException("Can't load the DKIM keys of the domains: " + e.getMessage(), e);
 		}
-		List<DkimSigner> signers = java.util.Collections.emptyList();
-		String keys = queueSetting(q, "dkim.keys");
-		if (keys != null) {
-			try {
-				signers = Dkim.parseSigners(keys, queueSetting(q, "dkim.headers"), getFileSourceFactory());
-			} catch (IOException | GeneralSecurityException | RuntimeException e) {
-				throw new IOException("Can't load the DKIM keys (dkim.keys" + where + "): " + e.getMessage(), e);
-			}
-		}
-		String shared = queueSetting(q, "dkim.shared");
+		String shared = sharedDkimDomain(signers);
 		List<String> signed = new ArrayList<>();
 		for (DkimSigner s : signers) {
 			signed.add(s.getDomain());
-		}
-		if (shared != null && !signed.contains(shared.toLowerCase(Locale.ROOT))) {
-			throw new IOException("The shared DKIM key's domain " + shared + " has no key in dkim.keys" + where);
 		}
 		java.util.Map<String, String> spamDomains;
 		try {
@@ -665,14 +705,12 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			throw new IOException("Wrong spam settings" + where + ": " + e.getMessage(), e);
 		}
 		DeliveryConfig c = getQueue().getConfig();
-		// the aliases and keys before the domains: a new domain is local only once they are there
-		c.setAliases(aliasMap);
+		// the keys before the domains: a new domain is local only once they are there
 		c.setSpamDomains(spamDomains);
 		c.getDkim().setSigners(signers);
 		c.getDkim().setShared(shared);
 		c.setLocalDomains(domainList);
-		String msg = "Mail queue settings read again" + where + ": domains " + c.getLocalDomains() + ", " + aliasMap.size()
-				+ " aliases, DKIM keys for " + signed + (shared == null ? "" : ", shared key " + shared) + ", spam overrides for " + spamDomains.size() + " domains";
+		String msg = "Mail queue settings read again" + where + ": domains " + c.getLocalDomains() + ", DKIM keys for " + signed + (shared == null ? "" : ", shared key " + shared) + ", spam overrides for " + spamDomains.size() + " domains";
 		logInfo(msg);
 		return msg;
 	}

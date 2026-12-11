@@ -79,8 +79,8 @@ servers given the same queue share it through the store's locks, exactly as serv
 processes would (so the store's settings must say `sharing=host` or `cluster`). While a server runs,
 its queue is the JMX bean `us.bringardner.parley:type=MailQueue,name=<id>` (`smtp`, `submission`,
 `submissions`; `MailQueueMXBean`: the messages and their recipients, a message's content, flush,
-retry, delete, reload). `reload` makes the queue read the user registry's domains, its aliases file and DKIM keys
-(`aliases`, `dkim.keys`, `dkim.headers`, `dkim.shared`) again and use them at once, with no restart; a
+retry, delete, reload). `reload` makes the queue read the user registry's domains and their DKIM keys, and
+`dkim.headers`, again and use them at once, with no restart; a
 mail being received or delivered sees the old ones or the new ones, and if one can't be read, nothing
 changes and `reload` says why. Restart a server to make it read the queue's other settings again.
 
@@ -163,7 +163,7 @@ log in and there are no local users; AUTH with no registry is a configuration er
 - **Safe before 250:** accepted mail is written to `<root>/.smtp-queue` (an `.eml` and an `.env` file per message) before the server replies 250. It survives a restart.
 - **Local delivery** goes into the user's INBOX, the same maildrop POP3 and IMAP use. It adds `Return-Path` and `Delivered-To`. IMAP sessions in the same process see the new message at once.
 - **History:** the queue writes every event (queued, delivered, deferred, failed, expanded, completed, deleted) as a JSON line to `<root>/.smtp-history/smtp-YYYY-MM-DD.jsonl` (`QueueHistory`; the queue settings `historyDirectory`, `historyDays`, default 30, and `history=false` to turn it off). The folder is on the mail root's file system (any FileSource), and each line is appended and the file closed again, so servers in several processes sharing a queue write the same files. The queue forgets a message once it is done; the history keeps what happened.
-- **Aliases:** `aliases` names a file of lines like `sales: tony, jose@example.org`. Members may be local users or remote addresses. Alias loops are stopped.
+- **Aliases and forwarding** are attributes in the user registry, so they go when the user goes. A user or group has an alias with the attribute `alias.NAME=true` (`alias.sales=true`; NAME is a lower-case local part or a full address, `alias.info@example.org=true`); the alias's members are the users that have it, or a group's members when the group has it, and are looked up as they are asked for, so a change is seen at once. A user's `forward` attribute (`forward=a@example.org;b@example.org`) sends a copy of the user's mail to each address; the user's mailbox keeps it too. An alias can name another alias or a remote address. Alias loops are stopped. The queue's old `aliases` setting is no longer read.
 - **Several domains (virtual domains):** make each one a domain in the user registry (a `domain: example.com` line in a user file, or parley-mail-admin's Domains page); the queue's `domains` setting is no longer read. An alias or user can belong to one domain: an alias line `sales@example.com: tony@example.com`, or a user named `tony@example.com` (give it the `maildrop` attribute, e.g. `example.com/tony`, to choose its directory). One without a domain gets mail for every local domain. Aliases are looked up before users (so an alias needs no user lookup), and the full address before the local part. Members of an alias without `@` take the alias's domain.
 - **Queue events and administration:** `MailQueue.addQueueListener` reports each message queued, each delivery attempt (DELIVERED, DEFERRED, FAILED, EXPANDED) and each message leaving the queue, so an application can keep a history. `getEntry`, `getContent`, `retry(id)`, `flush()` and `delete(id)` let an administrator look at and act on the messages waiting.
 - **Remote delivery:**
@@ -213,13 +213,13 @@ To set up a key:
 java -cp parley-smtp.jar:... us.bringardner.parley.smtp.dkim.DkimKeys rsa /etc/dkim/example.com.pem
 ```
 
-This writes the private key (PKCS#8 PEM) and prints the TXT record to publish at `<selector>._domainkey.example.com`, for example `mail2026._domainkey.example.com`. Then set `dkim.keys=example.com:mail2026:/etc/dkim/example.com.pem`, with more keys separated by commas. Keys from openssl work too (`-----BEGIN PRIVATE KEY-----` or `-----BEGIN RSA PRIVATE KEY-----`), but not encrypted ones. In code:
+This writes the private key (PKCS#8 PEM) and prints the TXT record to publish at `<selector>._domainkey.example.com`, for example `mail2026._domainkey.example.com`. Then give the domain (in the user registry) two attributes: `dkim.selector=mail2026` and `dkim.key=/etc/dkim/example.com.pem`; the key is a path on the mail root's file system, or a `filesource:` URL for a file system of its own (`filesource:/etc/dkim/example.com.pem`). The queue's old `dkim.keys` setting is no longer read. Keys from openssl work too (`-----BEGIN PRIVATE KEY-----` or `-----BEGIN RSA PRIVATE KEY-----`), but not encrypted ones. In code:
 
 ```java
 relay.getDkim().addSigner(new DkimSigner("example.com", "mail2026", DkimKeys.privateKey(FileSourceFactory.getDefaultFactory().createFileSource("/etc/dkim/example.com.pem"))));
 ```
 
-**One key for every domain.** With `dkim.shared=example.com`, mail from a local domain that has no key of its own (nor a parent domain with one) is signed with example.com's key and selector, as that local domain: `d=example.org; s=mail2026`, so DMARC finds it aligned. Each such domain must publish the same public key at `mail2026._domainkey.example.org`. With Parley DNS that takes nothing: a domain's zone inherits the record from the primary domain's zone, so it needs no zone file of its own. A domain given its own key in `dkim.keys` signs with it instead. Mail from domains that aren't local is never signed with the shared key.
+**One key for every domain.** When the primary domain (the domain with the attribute `primary=true`) has a key, mail from a local domain that has no key of its own (nor a parent domain with one) is signed with example.com's key and selector, as that local domain: `d=example.org; s=mail2026`, so DMARC finds it aligned. Each such domain must publish the same public key at `mail2026._domainkey.example.org`. With Parley DNS that takes nothing: a domain's zone inherits the record from the primary domain's zone, so it needs no zone file of its own. A domain given its own key (the attributes above) signs with it instead. The queue's old `dkim.shared` setting is no longer read. Mail from domains that aren't local is never signed with the shared key.
 
 **Verifying.** Mail from other servers (clients that are neither authenticated nor in `parley.mail.smtp.relayNetworks`) is checked, and the result is added after our Received field:
 
@@ -290,7 +290,7 @@ Forwarding (an alias with members at other servers, a mailing list) breaks SPF, 
 - **Validating:** for mail from other servers, the chain is checked: its structure, the newest ARC-Message-Signature and every ARC-Seal. The result goes in Authentication-Results, e.g. `arc=pass (as[2].d=lists.example.org as[1].d=example.com) smtp.remote-ip=192.0.2.1`; `arc=fail` comes with a `reason=`. Keys are found the same way as DKIM keys.
 - **Trusted sealers:** with `parley.mail.smtp.dmarc.enforce=true`, mail that fails DMARC is still delivered normally when its chain passes and the newest seal is from a domain in `arc.trustedSealers` (organizational domains compared), as in section 7.2. The DMARC aggregate report marks this as `local_policy` with a comment naming the seals and the first hop's IP address (section 7.2.2).
 - **Sealing:** when mail received from another server is forwarded to another server, an ARC set is added before it goes, once per message. The ARC-Authentication-Results copy our Authentication-Results, and the seal's `cv=` is our `arc=` result. Mail from our own users is DKIM-signed instead.
-- **Keys:** sets are sealed with the DKIM key (`dkim.keys`) of `arc.domain` (a queue setting; without one, nothing is sealed), or of its closest parent domain: a key for `example.com` seals for `mx.example.com`. ARC defines only `rsa-sha256`, so an Ed25519 key doesn't seal; with no RSA key that fits, nothing is sealed.
+- **Keys:** sets are sealed with the DKIM key of the domain `arc.domain` (a queue setting; without one, nothing is sealed), or of its closest parent domain: a key for `example.com` seals for `mx.example.com`. ARC defines only `rsa-sha256`, so an Ed25519 key doesn't seal; with no RSA key that fits, nothing is sealed.
 - **Format:** tags are written in sorted order and long `b=` values in lines of 72 characters, like dkimpy, so the sets are byte-for-byte those of the reference implementation.
 - **Turning it off:** set the server's `parley.mail.smtp.arc.verify=false`, or the queue's `arc.seal=false`.
 
@@ -337,7 +337,7 @@ In `queue.properties` in the queue's directory, without a prefix:
 | Queue setting | Default | Meaning |
 |---|---|---|
 | `hostname` | (required) | The name the queue gives other servers (EHLO) and uses in notifications |
-| `aliases`, `postmaster` | none, `postmaster` | Aliases file (a path on the mail root's file system, or a `filesource:` URL for a file system of its own, such as the local disk when the mail is in a database); user who receives postmaster mail |
+| `postmaster` | `postmaster` | The user who receives postmaster mail |
 | `smartHost`, `smartHost.port`, `smartHost.user`, `smartHost.password`, `smartHost.tls` | none, 587, none, none, `required` | Smart host (the host only: its port is `smartHost.port`); `smartHost.password` names where the password is kept (`@keychain:...`, `@file:...`, `@env:...`), never the password, and is resolved as SMTP's (`parley.credentials.smtp.*`) |
 | `smartHost.auth` | none (AUTH PLAIN) | Comma separated SASL mechanisms for the smart host, best first, e.g. `SCRAM-SHA-256,PLAIN`. With SCRAM the password is not sent, and the smart host must prove it knows it. |
 | `resolver`, `dnsServers` | `jdk`; for `parley-dns`, the root servers | MX resolver: `jdk`, `parley-dns` or `parley-dns-iterative` (the older `bjldns` names still work); DNS servers for `parley-dns`. The checks of incoming mail use the same DNS servers. |
@@ -347,9 +347,7 @@ In `queue.properties` in the queue's directory, without a prefix:
 | `workers`, `retry`, `delayWarning`, `maxAge` | 4, `1m,5m,15m,30m,1h,2h`, `4h`, `5d` | Delivery workers, the waits between tries, the delay notice and when a message is returned (durations: a number without a unit is ms) |
 | `history`, `historyDirectory`, `historyDays` | true, `<root>/.smtp-history`, 30 | The queue's history (JSON lines, one file per day) |
 | `historyFileSource` | the mail root's | The file system of the history's folder, a FileSource type id such as `FileProxy` (local disk). One other than the mail root's needs `historyDirectory`. Set it to `FileProxy` when the mail is in a database: each log line is a row and a commit there |
-| `dkim.keys` | none | DKIM signing keys: `domain:selector:keyfile`, comma-separated. A key file is a path on the mail root's file system, or a `filesource:` URL for a file system of its own (`example.com:mail2026:filesource:/etc/dkim/example.com.pem`) |
 | `dkim.headers` | see above | Fields to sign, comma-separated (From is required) |
-| `dkim.shared` | none | The domain (in `dkim.keys`) whose key signs mail from every local domain without one of its own |
 | `arc.seal`, `arc.domain` | true, none | Seal received mail that is forwarded, as `arc.domain` (no domain: no seal) |
 | `arc.trustedSealers` | none | Domains whose passing ARC chains override a DMARC failure, comma-separated |
 | `dmarc.aggregateReports`, `dmarc.failureReports` | false, false | Send DMARC aggregate (`rua=`) and failure (`ruf=`) reports |

@@ -2,6 +2,12 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-10: aliases, forwarding and DKIM keys are in the user registry)
+
+- **Aliases** are attributes of the users and groups that have them (`alias.NAME=true`), looked up in the registry as mail arrives; the queue's `aliases` file is no longer read (a warning says so). `DeliveryConfig.findAliasMembers` finds an alias's members; `addAlias` is for a program that sets up its own, and those need no question to the registry. `loadAliases` and `setAliases` are removed; `parseAliases` stays, to read an old aliases file.
+- **A user's `forward` attribute** sends a copy of its mail to each address it lists (separated by `;`); the user's own mailbox keeps the mail too.
+- **A domain's DKIM key** is its `dkim.selector` and `dkim.key` attributes in the registry; the queue's `dkim.keys` is no longer read. The shared key is the primary domain's (the domain with `primary=true`) when it has a key; `dkim.shared` is no longer read. A reload reads them with the domains.
+
 ### Changed (2026-12-05: parley-json)
 
 - **JSON comes from parley-json-api** (with parley-json as the implementation at run time) instead of a private parser in `spam/Json`, which is removed. The history lines are written with `PlainJson` (the same text as before). rspamd's answer is read with the `Json` tree API, so a whole-number score (`"score":0`) is a number, as it always was, and a duplicate member name or a number out of range in the answer is now an error (the old parser took the last duplicate).

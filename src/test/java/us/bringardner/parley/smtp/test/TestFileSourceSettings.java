@@ -22,6 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.FileSourceFactory;
 import us.bringardner.parley.files.memory.MemoryFileSourceFactory;
+import us.bringardner.parley.net.server.FileUserRegistry;
 import us.bringardner.parley.smtp.dkim.Dkim;
 import us.bringardner.parley.smtp.dkim.DkimKeys;
 import us.bringardner.parley.smtp.dkim.DkimSigner;
@@ -126,22 +127,24 @@ public class TestFileSourceSettings {
 	}
 
 	@Test
-	public void theServerReadsItsAliasesAndKeysFromTheStoresFileSystem() throws Exception {
+	public void theServerReadsADomainsKeyFromTheStoresFileSystem(@TempDir Path dir) throws Exception {
 		KeyPair kp = DkimKeys.generate("rsa");
 		FileSourceFactory fs = memory();
-		write(fs, "/etc/aliases.txt", "sales: tony, team@b.test\n");
 		write(fs, "/keys/a.pem", DkimKeys.toPem(kp.getPrivate()));
 		FileSource root = fs.createFileSource("/store");
 		root.mkdirs();
-		MailStoreSetup.setUp(root, "mx.a.test", "aliases", "/etc/aliases.txt", "dkim.keys", "a.test:s1:/keys/a.pem");
+		MailStoreSetup.setUp(root, "mx.a.test");
+		Path users = dir.resolve("users.txt");
+		Files.write(users, "root , pw , admin\ndomain: a.test , dkim.selector=s1|dkim.key=/keys/a.pem\n".getBytes(StandardCharsets.UTF_8));
+		FileUserRegistry registry = new FileUserRegistry();
+		registry.initialize(FileSourceFactory.getDefaultFactory().createFileSource(users.toString()));
 
 		SmtpServer s = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
 		try {
+			s.setUserRegistry(registry);
 			s.setMaildropRoot(root);
 			s.setHostname("mx.a.test");
 			s.startAndWait(10000);
-			List<String> sales = s.getDeliveryConfig().getAliases().get("sales");
-			assertEquals(List.of("tony", "team@b.test"), sales, "the aliases file on the store's file system");
 			DkimSigner signer = s.getDeliveryConfig().dkimSignerFor("a.test");
 			assertEquals("s1", signer.getSelector(), "the key file on the store's file system");
 
@@ -151,6 +154,7 @@ public class TestFileSourceSettings {
 			assertEquals("s1", s.getDeliveryConfig().dkimSignerFor("a.test").getSelector(), "after a reload");
 		} finally {
 			s.stop();
+			registry.close();
 		}
 	}
 }
