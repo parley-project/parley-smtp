@@ -49,7 +49,6 @@ Behind the sessions is `MailQueue` (package `us.bringardner.parley.smtp.queue`).
 MailLocks.writeStoreSettings(rootFileSource, Sharing.HOST);   // two servers use the store
 Properties q = new Properties();
 q.setProperty("hostname", "mx.example.com");
-q.setProperty("domains", "example.com");
 MailQueue.writeSettings(rootFileSource.getChild(SmtpServer.QUEUE_DIRECTORY), q);
 
 SmtpServer relay = new SmtpServer();               // port 25
@@ -80,8 +79,8 @@ servers given the same queue share it through the store's locks, exactly as serv
 processes would (so the store's settings must say `sharing=host` or `cluster`). While a server runs,
 its queue is the JMX bean `us.bringardner.parley:type=MailQueue,name=<id>` (`smtp`, `submission`,
 `submissions`; `MailQueueMXBean`: the messages and their recipients, a message's content, flush,
-retry, delete, reload). `reload` makes the queue read its domains, aliases file and DKIM keys
-(`domains`, `aliases`, `dkim.keys`, `dkim.headers`, `dkim.shared`) again and use them at once, with no restart; a
+retry, delete, reload). `reload` makes the queue read the user registry's domains, its aliases file and DKIM keys
+(`aliases`, `dkim.keys`, `dkim.headers`, `dkim.shared`) again and use them at once, with no restart; a
 mail being received or delivered sees the old ones or the new ones, and if one can't be read, nothing
 changes and `reload` says why. Restart a server to make it read the queue's other settings again.
 
@@ -122,7 +121,7 @@ The server follows RFC 5321 and its pending revision, draft-ietf-emailcore-rfc53
 
 ### Who can send what
 
-- **Mail for the local domains** (`domains`) is accepted from anyone, but only for existing users, aliases and `postmaster`. Unknown users get `550 5.1.1`. A `+detail` suffix is ignored when looking up the user.
+- **Mail for the local domains** (the domains in the user registry) is accepted from anyone, but only for existing users, aliases and `postmaster`. Unknown users get `550 5.1.1`. A `+detail` suffix is ignored when looking up the user.
 - **Mail for other domains** is accepted only from authenticated users (who need the `write` permission) or from `parley.mail.smtp.relayNetworks`. Everyone else gets `550 5.7.1 Relay access denied`, so the server is not an open relay.
 - **Submission servers** (port 587/465) require AUTH and add `Date` and `Message-ID` when they're missing.
 - **requireTls:** with `parley.mail.smtp.requireTls`, AUTH is offered only after STARTTLS. It is off by default, as for POP3 and IMAP; turn it on for submission on a public network.
@@ -165,7 +164,7 @@ log in and there are no local users; AUTH with no registry is a configuration er
 - **Local delivery** goes into the user's INBOX, the same maildrop POP3 and IMAP use. It adds `Return-Path` and `Delivered-To`. IMAP sessions in the same process see the new message at once.
 - **History:** the queue writes every event (queued, delivered, deferred, failed, expanded, completed, deleted) as a JSON line to `<root>/.smtp-history/smtp-YYYY-MM-DD.jsonl` (`QueueHistory`; the queue settings `historyDirectory`, `historyDays`, default 30, and `history=false` to turn it off). The folder is on the mail root's file system (any FileSource), and each line is appended and the file closed again, so servers in several processes sharing a queue write the same files. The queue forgets a message once it is done; the history keeps what happened.
 - **Aliases:** `aliases` names a file of lines like `sales: tony, jose@example.org`. Members may be local users or remote addresses. Alias loops are stopped.
-- **Several domains (virtual domains):** list them all in `domains`. An alias or user can belong to one domain: an alias line `sales@example.com: tony@example.com`, or a user named `tony@example.com` (give it the `maildrop` attribute, e.g. `example.com/tony`, to choose its directory). One without a domain gets mail for every local domain. Aliases are looked up before users (so an alias needs no user lookup), and the full address before the local part. Members of an alias without `@` take the alias's domain.
+- **Several domains (virtual domains):** make each one a domain in the user registry (a `domain: example.com` line in a user file, or parley-mail-admin's Domains page); the queue's `domains` setting is no longer read. An alias or user can belong to one domain: an alias line `sales@example.com: tony@example.com`, or a user named `tony@example.com` (give it the `maildrop` attribute, e.g. `example.com/tony`, to choose its directory). One without a domain gets mail for every local domain. Aliases are looked up before users (so an alias needs no user lookup), and the full address before the local part. Members of an alias without `@` take the alias's domain.
 - **Queue events and administration:** `MailQueue.addQueueListener` reports each message queued, each delivery attempt (DELIVERED, DEFERRED, FAILED, EXPANDED) and each message leaving the queue, so an application can keep a history. `getEntry`, `getContent`, `retry(id)`, `flush()` and `delete(id)` let an administrator look at and act on the messages waiting.
 - **Remote delivery:**
   - The queue looks up MX records. With no MX record it uses the domain's own address, and a null MX means the domain takes no mail.
@@ -338,7 +337,6 @@ In `queue.properties` in the queue's directory, without a prefix:
 | Queue setting | Default | Meaning |
 |---|---|---|
 | `hostname` | (required) | The name the queue gives other servers (EHLO) and uses in notifications |
-| `domains` | (required) | Local domains, comma-separated |
 | `aliases`, `postmaster` | none, `postmaster` | Aliases file (a path on the mail root's file system, or a `filesource:` URL for a file system of its own, such as the local disk when the mail is in a database); user who receives postmaster mail |
 | `smartHost`, `smartHost.port`, `smartHost.user`, `smartHost.password`, `smartHost.tls` | none, 587, none, none, `required` | Smart host (the host only: its port is `smartHost.port`); `smartHost.password` names where the password is kept (`@keychain:...`, `@file:...`, `@env:...`), never the password, and is resolved as SMTP's (`parley.credentials.smtp.*`) |
 | `smartHost.auth` | none (AUTH PLAIN) | Comma separated SASL mechanisms for the smart host, best first, e.g. `SCRAM-SHA-256,PLAIN`. With SCRAM the password is not sent, and the smart host must prove it knows it. |
