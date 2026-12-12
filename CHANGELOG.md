@@ -10,6 +10,9 @@
   - 0 turns a limit off. A command over a limit is answered `450 4.7.1` (try later), and a line at WARN names the user. `checks.logOnly` makes the limits only log.
   - The user name is counted whatever the client address and whatever the port, with the case of the name ignored. Each server counts for itself, in memory, so two servers that share users each allow the limit, and a restart starts the counts again.
   - `ConnectionChecks.checkUserMessageRate` and `checkUserRecipientRate` give the same to code.
+### Added (2026-12-12: the refusal line of a banned or busy connection)
+
+- **`421 4.7.0` is the line a refused connection is given** (`DEFAULT_SERVER_BUSY_MESSAGE`; `setServerBusyMessage` still overrides it). It is sent when the address is banned for too many failed logins (parley-net `loginBanFailures`, `loginBanWindow`, `loginBanTime`) and when `maxConnections` or `maxConnectionsPerClient` is reached, which used to close the connection without a word.
 
 ### Changed (2026-12-10: aliases, forwarding and DKIM keys are in the user registry)
 

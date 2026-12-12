@@ -1049,4 +1049,17 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		relayNetworks = relayNetworks.and(AddressMatcher.parse(cidr));
 	}
 
+	/** The line a client is given when the server refuses its connection: {@value}. */
+	public static final String DEFAULT_SERVER_BUSY_MESSAGE = "421 4.7.0 Too busy or too many failed logins from your address, try again later";
+
+	/**
+	 * The line for a refused connection (too many connections, or an address banned for failed logins):
+	 * the one set, else {@link #DEFAULT_SERVER_BUSY_MESSAGE}, a 421 reply (RFC 5321 3.8, 4.7.0 enhanced status).
+	 */
+	@Override
+	public String getServerBusyMessage() {
+		String ret = super.getServerBusyMessage();
+		return ret == null ? DEFAULT_SERVER_BUSY_MESSAGE : ret;
+	}
+
 }
