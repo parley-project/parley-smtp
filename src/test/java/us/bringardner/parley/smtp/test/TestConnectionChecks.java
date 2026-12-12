@@ -68,6 +68,10 @@ public class TestConnectionChecks {
 		c.setMaxConcurrentPerAddress(0);
 		c.setMaxMessagesPerMinute(0);
 		c.setMaxRecipientsPerMinute(0);
+		c.setMaxUserMessagesPerMinute(ConnectionChecks.DEFAULT_MAX_USER_MESSAGES_PER_MINUTE);
+		c.setMaxUserRecipientsPerMinute(ConnectionChecks.DEFAULT_MAX_USER_RECIPIENTS_PER_MINUTE);
+		c.setMaxUserMessagesPerDay(ConnectionChecks.DEFAULT_MAX_USER_MESSAGES_PER_DAY);
+		c.setMaxUserRecipientsPerDay(ConnectionChecks.DEFAULT_MAX_USER_RECIPIENTS_PER_DAY);
 		c.getDnsbl().setZones(new ArrayList<>());
 		c.resetCounters();
 	}
@@ -232,6 +236,130 @@ public class TestConnectionChecks {
 			c.ok("RCPT TO:<team1@b.test>", "250");
 			c.ok("RCPT TO:<team1@b.test>", "250");
 			assertTrue(c.cmd("RCPT TO:<team1@b.test>").startsWith("450 4.7.1 "));
+		}
+	}
+
+	// ------------------------------------------------------------------ limits of a logged-in user
+
+	@Test
+	public void userLimitsHaveDefaults() {
+		ConnectionChecks c = new ConnectionChecks();
+		assertEquals(30, c.getMaxUserMessagesPerMinute());
+		assertEquals(100, c.getMaxUserRecipientsPerMinute());
+		assertEquals(1000, c.getMaxUserMessagesPerDay());
+		assertEquals(2000, c.getMaxUserRecipientsPerDay());
+	}
+
+	@Test
+	public void userRecipientLimitOfAMinute() {
+		ConnectionChecks c = new ConnectionChecks();
+		c.setMaxUserRecipientsPerMinute(2);
+		assertNull(c.checkUserRecipientRate("tony"));
+		assertNull(c.checkUserRecipientRate("Tony"), "the name's case doesn't matter");
+		ConnectionChecks.Refusal r = c.checkUserRecipientRate("TONY");
+		assertNotNull(r);
+		assertEquals(450, r.code);
+		assertEquals("4.7.1", r.enhanced);
+		assertTrue(r.account);
+		assertTrue(r.check.contains("tony"), r.check);
+		assertNull(c.checkUserRecipientRate("carol"), "another user has the limit of their own");
+	}
+
+	@Test
+	public void userMessageLimitOfADay() {
+		ConnectionChecks c = new ConnectionChecks();
+		c.setMaxUserMessagesPerMinute(0);
+		c.setMaxUserMessagesPerDay(3);
+		for (int i = 0; i < 3; i++) {
+			assertNull(c.checkUserMessageRate("tony"), "message " + i);
+		}
+		ConnectionChecks.Refusal r = c.checkUserMessageRate("tony");
+		assertNotNull(r);
+		assertEquals(450, r.code);
+		assertTrue(r.text.contains("Daily"), r.text);
+		c.resetCounters();
+		assertNull(c.checkUserMessageRate("tony"), "the counts start again");
+	}
+
+	@Test
+	public void userLimitOfZeroIsNoLimit() {
+		ConnectionChecks c = new ConnectionChecks();
+		c.setMaxUserMessagesPerMinute(0);
+		c.setMaxUserMessagesPerDay(0);
+		c.setMaxUserRecipientsPerMinute(0);
+		c.setMaxUserRecipientsPerDay(0);
+		for (int i = 0; i < 500; i++) {
+			assertNull(c.checkUserMessageRate("tony"));
+			assertNull(c.checkUserRecipientRate("tony"));
+		}
+	}
+
+	/** A logged-in user is limited by name at MAIL and at RCPT, on the connection and in a later one. */
+	@Test
+	public void loggedInUserIsLimitedOnTheServer() throws Exception {
+		ConnectionChecks c = b.getConnectionChecks();
+		c.setMaxUserRecipientsPerMinute(2);
+		for (int session = 0; session < 2; session++) {
+			try (TestSmtpServer.Client client = new TestSmtpServer.Client(b.getLocalPort())) {
+				client.ok("EHLO client.example", "250");
+				client.ok("AUTH PLAIN " + TestSmtpServer.plain("tony", "secret"), "235");
+				client.ok("MAIL FROM:<>", "250");
+				if (session == 0) {
+					assertFalse(client.cmd("RCPT TO:<x1@b.test>").startsWith("450"), "first recipient");
+					assertFalse(client.cmd("RCPT TO:<x2@b.test>").startsWith("450"), "second recipient");
+					String reply = client.cmd("RCPT TO:<x3@b.test>");
+					assertTrue(reply.startsWith("450 4.7.1 Too many recipients from your account"), reply);
+				} else {
+					// the count is the user's, not the connection's
+					String reply = client.cmd("RCPT TO:<x4@b.test>");
+					assertTrue(reply.startsWith("450 4.7.1 Too many recipients from your account"), reply);
+				}
+			}
+		}
+	}
+
+	@Test
+	public void loggedInUserMessageLimit() throws Exception {
+		ConnectionChecks c = b.getConnectionChecks();
+		c.setMaxUserMessagesPerMinute(2);
+		try (TestSmtpServer.Client client = new TestSmtpServer.Client(b.getLocalPort())) {
+			client.ok("EHLO client.example", "250");
+			client.ok("AUTH PLAIN " + TestSmtpServer.plain("tony", "secret"), "235");
+			client.ok("MAIL FROM:<>", "250");
+			client.ok("RSET", "250");
+			client.ok("MAIL FROM:<>", "250");
+			client.ok("RSET", "250");
+			String reply = client.cmd("MAIL FROM:<>");
+			assertTrue(reply.startsWith("450 4.7.1 Too many messages from your account"), reply);
+		}
+	}
+
+	@Test
+	public void userLimitsOnlyLogWhenLogOnly() throws Exception {
+		ConnectionChecks c = b.getConnectionChecks();
+		c.setLogOnly(true);
+		c.setMaxUserRecipientsPerMinute(1);
+		try (TestSmtpServer.Client client = new TestSmtpServer.Client(b.getLocalPort())) {
+			client.ok("EHLO client.example", "250");
+			client.ok("AUTH PLAIN " + TestSmtpServer.plain("tony", "secret"), "235");
+			client.ok("MAIL FROM:<>", "250");
+			for (int i = 0; i < 3; i++) {
+				assertFalse(client.cmd("RCPT TO:<x" + i + "@b.test>").startsWith("450"), "recipient " + i);
+			}
+		}
+	}
+
+	@Test
+	public void userLimitsDoNotApplyToAnotherUsersOrAnAnonymousClient() throws Exception {
+		ConnectionChecks c = b.getConnectionChecks();
+		c.setMaxUserRecipientsPerMinute(1);
+		try (TestSmtpServer.Client client = new TestSmtpServer.Client(b.getLocalPort())) {
+			// not logged in: the limits of the address (none here), not of a user
+			client.ok("EHLO client.example", "250");
+			client.ok("MAIL FROM:<a@client.example>", "250");
+			for (int i = 0; i < 3; i++) {
+				assertFalse(client.cmd("RCPT TO:<x" + i + "@b.test>").startsWith("450 4.7.1 Too many recipients from your account"));
+			}
 		}
 	}
 }

@@ -2,6 +2,15 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Added (2026-12-12: limits on a logged-in user)
+
+- **A logged-in user is limited by name** in what they send, as a client address already was. The checks of an address were skipped for every client that may relay, so a stolen login could send without limit. The limits are the SMTP server's settings (each of `smtp`, `submission` and `submissions`):
+  - `rate.userMessagesPerMinute` (default 30) and `rate.userRecipientsPerMinute` (default 100): the MAIL and RCPT commands of one user in a minute.
+  - `rate.userMessagesPerDay` (default 1000) and `rate.userRecipientsPerDay` (default 2000): the same in 24 hours.
+  - 0 turns a limit off. A command over a limit is answered `450 4.7.1` (try later), and a line at WARN names the user. `checks.logOnly` makes the limits only log.
+  - The user name is counted whatever the client address and whatever the port, with the case of the name ignored. Each server counts for itself, in memory, so two servers that share users each allow the limit, and a restart starts the counts again.
+  - `ConnectionChecks.checkUserMessageRate` and `checkUserRecipientRate` give the same to code.
+
 ### Changed (2026-12-10: aliases, forwarding and DKIM keys are in the user registry)
 
 - **Aliases** are attributes of the users and groups that have them (`alias.NAME=true`), looked up in the registry as mail arrives; the queue's `aliases` file is no longer read (a warning says so). `DeliveryConfig.findAliasMembers` finds an alias's members; `addAlias` is for a program that sets up its own, and those need no question to the registry. `loadAliases` and `setAliases` are removed; `parseAliases` stays, to read an old aliases file.

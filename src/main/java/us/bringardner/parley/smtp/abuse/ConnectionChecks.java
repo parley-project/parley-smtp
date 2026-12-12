@@ -36,12 +36,19 @@ public final class ConnectionChecks {
 		public final String text;
 		/** The check that refused, for the log. */
 		public final String check;
+		/** True when a logged-in account is the one refused (a limit on a user, not on a client address). */
+		public final boolean account;
 
 		Refusal(int code, String enhanced, String text, String check) {
+			this(code, enhanced, text, check, false);
+		}
+
+		Refusal(int code, String enhanced, String text, String check, boolean account) {
 			this.code = code;
 			this.enhanced = enhanced;
 			this.text = text;
 			this.check = check;
+			this.account = account;
 		}
 
 		@Override
@@ -54,6 +61,10 @@ public final class ConnectionChecks {
 	private final RateLimiter connections = new RateLimiter(60_000);
 	private final RateLimiter messages = new RateLimiter(60_000);
 	private final RateLimiter recipients = new RateLimiter(60_000);
+	private final RateLimiter userMessages = new RateLimiter(60_000);
+	private final RateLimiter userRecipients = new RateLimiter(60_000);
+	private final RateLimiter userMessagesDay = new RateLimiter(DAY_MILLIS);
+	private final RateLimiter userRecipientsDay = new RateLimiter(DAY_MILLIS);
 	private final Map<String, AtomicInteger> open = new ConcurrentHashMap<>();
 
 	private volatile boolean logOnly;
@@ -64,6 +75,21 @@ public final class ConnectionChecks {
 	private volatile int maxConcurrentPerAddress;
 	private volatile int maxMessagesPerMinute;
 	private volatile int maxRecipientsPerMinute;
+	private volatile int maxUserMessagesPerMinute = DEFAULT_MAX_USER_MESSAGES_PER_MINUTE;
+	private volatile int maxUserRecipientsPerMinute = DEFAULT_MAX_USER_RECIPIENTS_PER_MINUTE;
+	private volatile int maxUserMessagesPerDay = DEFAULT_MAX_USER_MESSAGES_PER_DAY;
+	private volatile int maxUserRecipientsPerDay = DEFAULT_MAX_USER_RECIPIENTS_PER_DAY;
+
+	/** The default limit of messages (MAIL commands) one logged-in user may send in a minute. */
+	public static final int DEFAULT_MAX_USER_MESSAGES_PER_MINUTE = 30;
+	/** The default limit of recipients (RCPT commands) one logged-in user may name in a minute. */
+	public static final int DEFAULT_MAX_USER_RECIPIENTS_PER_MINUTE = 100;
+	/** The default limit of messages one logged-in user may send in a day (24 hours). */
+	public static final int DEFAULT_MAX_USER_MESSAGES_PER_DAY = 1000;
+	/** The default limit of recipients one logged-in user may name in a day (24 hours). */
+	public static final int DEFAULT_MAX_USER_RECIPIENTS_PER_DAY = 2000;
+
+	private static final long DAY_MILLIS = 24L * 60 * 60 * 1000;
 
 	/** The block lists (checked when a client connects). */
 	public Dnsbl getDnsbl() {
@@ -151,11 +177,54 @@ public final class ConnectionChecks {
 		return maxRecipientsPerMinute;
 	}
 
+	/**
+	 * The most MAIL commands one logged-in user may send in a minute (450 4.7.1 above that); 0: no limit.
+	 * Counted for the user name, whatever the client address, and for clients that may relay too.
+	 */
+	public void setMaxUserMessagesPerMinute(int max) {
+		this.maxUserMessagesPerMinute = max;
+	}
+
+	public int getMaxUserMessagesPerMinute() {
+		return maxUserMessagesPerMinute;
+	}
+
+	/** The most RCPT commands one logged-in user may send in a minute (450 4.7.1 above that); 0: no limit. */
+	public void setMaxUserRecipientsPerMinute(int max) {
+		this.maxUserRecipientsPerMinute = max;
+	}
+
+	public int getMaxUserRecipientsPerMinute() {
+		return maxUserRecipientsPerMinute;
+	}
+
+	/** The most MAIL commands one logged-in user may send in 24 hours (450 4.7.1 above that); 0: no limit. */
+	public void setMaxUserMessagesPerDay(int max) {
+		this.maxUserMessagesPerDay = max;
+	}
+
+	public int getMaxUserMessagesPerDay() {
+		return maxUserMessagesPerDay;
+	}
+
+	/** The most RCPT commands one logged-in user may send in 24 hours (450 4.7.1 above that); 0: no limit. */
+	public void setMaxUserRecipientsPerDay(int max) {
+		this.maxUserRecipientsPerDay = max;
+	}
+
+	public int getMaxUserRecipientsPerDay() {
+		return maxUserRecipientsPerDay;
+	}
+
 	/** Forget the counts of the rate limits (the limits stay). */
 	public void resetCounters() {
 		connections.clear();
 		messages.clear();
 		recipients.clear();
+		userMessages.clear();
+		userRecipients.clear();
+		userMessagesDay.clear();
+		userRecipientsDay.clear();
 	}
 
 	// ------------------------------------------------------------------ the checks
@@ -295,6 +364,37 @@ public final class ConnectionChecks {
 			return null;
 		}
 		return new Refusal(MAILBOX_BUSY, "4.7.1", "Too many recipients from your address, try later", "recipient-rate");
+	}
+
+	/**
+	 * One more MAIL from a logged-in user: the refusal if the user is over the limit of a minute or of a day.
+	 * The counts are this server's own, so servers sharing users each allow the limit.
+	 */
+	public Refusal checkUserMessageRate(String user) {
+		String key = userKey(user);
+		if (!userMessages.tryAcquire(key, maxUserMessagesPerMinute)) {
+			return new Refusal(MAILBOX_BUSY, "4.7.1", "Too many messages from your account, try later", "user-message-rate " + key, true);
+		}
+		if (!userMessagesDay.tryAcquire(key, maxUserMessagesPerDay)) {
+			return new Refusal(MAILBOX_BUSY, "4.7.1", "Daily message limit of your account reached, try tomorrow", "user-message-day " + key, true);
+		}
+		return null;
+	}
+
+	/** One more RCPT from a logged-in user: the refusal if the user is over the limit of a minute or of a day. */
+	public Refusal checkUserRecipientRate(String user) {
+		String key = userKey(user);
+		if (!userRecipients.tryAcquire(key, maxUserRecipientsPerMinute)) {
+			return new Refusal(MAILBOX_BUSY, "4.7.1", "Too many recipients from your account, try later", "user-recipient-rate " + key, true);
+		}
+		if (!userRecipientsDay.tryAcquire(key, maxUserRecipientsPerDay)) {
+			return new Refusal(MAILBOX_BUSY, "4.7.1", "Daily recipient limit of your account reached, try tomorrow", "user-recipient-day " + key, true);
+		}
+		return null;
+	}
+
+	private static String userKey(String user) {
+		return user == null ? "" : user.toLowerCase(Locale.ROOT);
 	}
 
 	private static String key(InetAddress ip) {

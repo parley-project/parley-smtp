@@ -316,6 +316,8 @@ There is no fallback from one prefix to another, and no setting is taken from an
 | `parley.mail.smtp.maxRecipients` | 100 | Recipients per message |
 | `parley.mail.smtp.timeout` | `5m` | Idle session timeout, a duration (RFC 5321 requires at least 5 minutes) |
 | `parley.mail.smtp.maxHops` | 100 | Received headers allowed before a message counts as a loop |
+| `parley.mail.smtp.rate.userMessagesPerMinute`, `parley.mail.smtp.rate.userRecipientsPerMinute` | 30, 100 | The MAIL and RCPT commands one logged-in user may send in a minute (450 4.7.1 over it; 0: no limit). Counted by user name, whatever the client address, for this server only |
+| `parley.mail.smtp.rate.userMessagesPerDay`, `parley.mail.smtp.rate.userRecipientsPerDay` | 1000, 2000 | The same in 24 hours |
 | `parley.mail.smtp.dkim.verify` | true | Verify DKIM signatures of incoming mail and add Authentication-Results |
 | `parley.mail.smtp.spf.check` | true | Check SPF for incoming mail and add Received-SPF and Authentication-Results |
 | `parley.mail.smtp.spf.rejectFail` | false | Refuse MAIL FROM when the SPF result is `fail` (550 5.7.23) |

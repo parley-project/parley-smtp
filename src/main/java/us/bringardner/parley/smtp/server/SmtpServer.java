@@ -61,7 +61,9 @@ import us.bringardner.parley.smtp.queue.QueueHistory;
  * {@code dmarc.publicSuffixList}, {@code arc.verify}), the checks of the client before any mail
  * ({@code dnsbl.zones}, {@code rdns.require}, {@code helo.check}, {@code pregreet.delay},
  * {@code rate.connectionsPerMinute}, {@code rate.maxConcurrent}, {@code rate.messagesPerMinute},
- * {@code rate.recipientsPerMinute}, {@code checks.logOnly}: see {@link ConnectionChecks}; all off
+ * {@code rate.recipientsPerMinute}, {@code checks.logOnly}: see {@link ConnectionChecks}; all off except the
+ * limits of a logged-in user ({@code rate.userMessagesPerMinute}, {@code rate.userRecipientsPerMinute},
+ * {@code rate.userMessagesPerDay}, {@code rate.userRecipientsPerDay}), which have defaults
  * by default, and skipped for clients that may relay) and where its queue is ({@value #QUEUE},
  * default {@value #QUEUE_DIRECTORY} under the maildrop root).
  * <p>
@@ -98,6 +100,15 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	private volatile int maxRecipients = 100;
 	private volatile int timeout = 5 * 60 * 1000;
 	private volatile int maxHops = 100;
+	/** The most messages (MAIL commands) a logged-in user may send in a minute; 0: no limit. */
+	public static final String PROPERTY_RATE_USER_MESSAGES_PER_MINUTE = "rate.userMessagesPerMinute";
+	/** The most recipients (RCPT commands) a logged-in user may name in a minute; 0: no limit. */
+	public static final String PROPERTY_RATE_USER_RECIPIENTS_PER_MINUTE = "rate.userRecipientsPerMinute";
+	/** The most messages a logged-in user may send in 24 hours; 0: no limit. */
+	public static final String PROPERTY_RATE_USER_MESSAGES_PER_DAY = "rate.userMessagesPerDay";
+	/** The most recipients a logged-in user may name in 24 hours; 0: no limit. */
+	public static final String PROPERTY_RATE_USER_RECIPIENTS_PER_DAY = "rate.userRecipientsPerDay";
+
 	private final ConnectionChecks connectionChecks = new ConnectionChecks();
 	private final us.bringardner.parley.smtp.spam.Spam spam = new us.bringardner.parley.smtp.spam.Spam();
 	/** this server's queue: a directory under the maildrop root */
@@ -319,6 +330,14 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		connectionChecks.setMaxConcurrentPerAddress(setting("rate.maxConcurrent", 0));
 		connectionChecks.setMaxMessagesPerMinute(setting("rate.messagesPerMinute", 0));
 		connectionChecks.setMaxRecipientsPerMinute(setting("rate.recipientsPerMinute", 0));
+		connectionChecks.setMaxUserMessagesPerMinute(
+				setting(PROPERTY_RATE_USER_MESSAGES_PER_MINUTE, ConnectionChecks.DEFAULT_MAX_USER_MESSAGES_PER_MINUTE));
+		connectionChecks.setMaxUserRecipientsPerMinute(
+				setting(PROPERTY_RATE_USER_RECIPIENTS_PER_MINUTE, ConnectionChecks.DEFAULT_MAX_USER_RECIPIENTS_PER_MINUTE));
+		connectionChecks.setMaxUserMessagesPerDay(
+				setting(PROPERTY_RATE_USER_MESSAGES_PER_DAY, ConnectionChecks.DEFAULT_MAX_USER_MESSAGES_PER_DAY));
+		connectionChecks.setMaxUserRecipientsPerDay(
+				setting(PROPERTY_RATE_USER_RECIPIENTS_PER_DAY, ConnectionChecks.DEFAULT_MAX_USER_RECIPIENTS_PER_DAY));
 
 		// the spam provider (spam.*): the provider and its settings are this server's, the per-domain overrides the queue's
 		spam.setLog((m, e) -> {

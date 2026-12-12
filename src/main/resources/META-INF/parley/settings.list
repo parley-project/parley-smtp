@@ -35,6 +35,10 @@ parley.mail.{smtp,submission,submissions}.rate.connectionsPerMinute
 parley.mail.{smtp,submission,submissions}.rate.maxConcurrent
 parley.mail.{smtp,submission,submissions}.rate.messagesPerMinute
 parley.mail.{smtp,submission,submissions}.rate.recipientsPerMinute
+parley.mail.{smtp,submission,submissions}.rate.userMessagesPerDay
+parley.mail.{smtp,submission,submissions}.rate.userMessagesPerMinute
+parley.mail.{smtp,submission,submissions}.rate.userRecipientsPerDay
+parley.mail.{smtp,submission,submissions}.rate.userRecipientsPerMinute
 
 # the spam provider and its own settings (providers are plugins: their names aren't known here)
 parley.mail.{smtp,submission,submissions}.spam.**

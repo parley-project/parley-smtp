@@ -296,7 +296,12 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 			return false;
 		}
 		ConnectionChecks cc = getSmtpServer().getConnectionChecks();
-		logInfo((cc.isLogOnly() ? "Would refuse " : "Refused ") + getClientAddress().getHostAddress() + " (" + r + ")");
+		String said = (cc.isLogOnly() ? "Would refuse " : "Refused ") + getClientAddress().getHostAddress() + " (" + r + ")";
+		if (r.account) {
+			logWarn(said);
+		} else {
+			logInfo(said);
+		}
 		if (cc.isLogOnly()) {
 			return false;
 		}
@@ -311,12 +316,17 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 	}
 
 	/**
-	 * Checks at MAIL: the rate of messages from the address and, on a relay port, the reverse DNS of
-	 * the client (asked once per session). Skipped for clients that may relay.
+	 * Checks at MAIL: the rate of messages of a logged-in user, or from the address of any other client
+	 * and, on a relay port, the reverse DNS of the client (asked once per session). Skipped for clients
+	 * that may relay and aren't logged in.
 	 *
 	 * @return true if the client was refused (the reply is sent)
 	 */
 	public boolean mailRefused() throws IOException {
+		if (isAuthenticated()) {
+			// a logged-in user is limited by name, whatever the address; the checks of an address don't apply
+			return refuse(getSmtpServer().getConnectionChecks().checkUserMessageRate(getPrincipal().getName()), false);
+		}
 		if (mayRelay()) {
 			return false;
 		}
@@ -336,9 +346,16 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 		return refuse(r, false);
 	}
 
-	/** Check at RCPT: the rate of recipients from the address. Skipped for clients that may relay. */
+	/**
+	 * Check at RCPT: the rate of recipients of a logged-in user, or from the address of any other client.
+	 * Skipped for clients that may relay and aren't logged in.
+	 */
 	public boolean recipientRefused() throws IOException {
-		return !mayRelay() && refuse(getSmtpServer().getConnectionChecks().checkRecipientRate(getClientAddress()), false);
+		ConnectionChecks cc = getSmtpServer().getConnectionChecks();
+		if (isAuthenticated()) {
+			return refuse(cc.checkUserRecipientRate(getPrincipal().getName()), false);
+		}
+		return !mayRelay() && refuse(cc.checkRecipientRate(getClientAddress()), false);
 	}
 
 	/** Check at HELO/EHLO: the name the client gives. Skipped for clients that may relay and on a submission port. */
