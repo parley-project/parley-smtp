@@ -2,6 +2,14 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Added (2026-12-12: allow and deny lists)
+
+- **Allow, deny and junk lists** of a user and of a domain, kept as the attribute `accessList` of that user or domain in the user registry (`AccessList`). An entry is `allow`, `deny` or `junk` and a value, entries separated by `;`: `deny 192.0.2.0/24;junk spammer@example.org;allow example.net`. The value is a client address or CIDR network, the envelope sender's address, or the envelope sender's domain (with its subdomains).
+  - `deny` refuses that recipient at RCPT (`550 5.7.1`); the other recipients of the message are still accepted. `junk` accepts the mail and delivers it to that recipient's Junk mailbox (the recipient's `junk` flag is kept in the queue file, and aliases it expands to keep it).
+  - `allow` exempts the mail from the checks made after the recipient is known: the limit per client address on recipients, and the spam filter (when every local recipient allows it). An allow of the client's *address* also lifts a failed DMARC check; an allow of a sender or a domain never does, since anyone can claim to be that sender.
+  - In one list deny beats junk, which beats allow. The user's list is used when any of its entries matches, otherwise the domain's. An alias has only the domain's list. A list is at most 200 entries. Connection-level checks (blocklists, reverse DNS, HELO, login ban, SPF reject) are not changed by the lists.
+  - A registry that can't be read when the list is wanted is a warning in the log, and the mail is accepted as before.
+
 ### Added (2026-12-12: limits on a logged-in user)
 
 - **A logged-in user is limited by name** in what they send, as a client address already was. The checks of an address were skipped for every client that may relay, so a stolen login could send without limit. The limits are the SMTP server's settings (each of `smtp`, `submission` and `submissions`):

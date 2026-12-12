@@ -943,7 +943,7 @@ public class MailQueue extends BaseObject {
 			return;
 		}
 		try {
-			local.deliver(e, content, r.address, target);
+			local.deliver(e, content, r.address, target, r.junk);
 			if (target.forwards != null) {
 				// a copy goes on to each address the user forwards to; the user's mailbox has it too
 				if (r.depth >= MAX_ALIAS_DEPTH) {
@@ -985,6 +985,7 @@ public class MailQueue extends BaseObject {
 				}
 			}
 			q.depth = r.depth + 1;
+			q.junk = r.junk;
 			e.recipients.add(q);
 		}
 	}

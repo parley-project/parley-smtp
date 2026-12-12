@@ -225,7 +225,7 @@ public final class QueueEntry {
 				w.write("R\t" + r.address + "\t" + r.status + "\t" + r.attempts + "\t" + r.nextAttempt + "\t"
 						+ QueuedRecipient.formatNotify(r.notify) + "\t" + (r.delayNotified ? "1" : "0") + "\t" + clean(r.orcpt)
 						+ "\t" + clean(r.lastStatus) + "\t" + clean(r.lastResult) + "\t" + clean(r.remoteMta) + "\t" + r.depth
-						+ "\n");
+						+ "\t" + (r.junk ? "1" : "0") + "\n");
 			}
 		}
 		boolean done = false;
@@ -306,6 +306,8 @@ public final class QueueEntry {
 					q.lastResult = p[9];
 					q.remoteMta = p[10].isEmpty() ? null : p[10];
 					q.depth = Integer.parseInt(p[11]);
+					// a queue file written before the access lists has no more fields
+					q.junk = p.length > 12 && "1".equals(p[12]);
 					e.recipients.add(q);
 					break;
 				}

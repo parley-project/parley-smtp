@@ -6,6 +6,7 @@ import java.util.Set;
 
 import us.bringardner.parley.smtp.MailAddress;
 import us.bringardner.parley.smtp.MailPath;
+import us.bringardner.parley.smtp.abuse.AccessList;
 import us.bringardner.parley.smtp.queue.LocalDelivery;
 import us.bringardner.parley.smtp.queue.QueuedRecipient;
 import us.bringardner.parley.smtp.server.SmtpRequestProcessor;
@@ -42,9 +43,6 @@ public class Rcpt extends BaseCommand {
 		SmtpServer s = p.getSmtpServer();
 		if (t.recipients.size() >= s.getMaxRecipients()) {
 			p.reply(INSUFFICIENT_STORAGE, "4.5.3", "Too many recipients");
-			return;
-		}
-		if (p.recipientRefused()) {
 			return;
 		}
 		String rest = args.substring(3).trim();
@@ -97,6 +95,7 @@ public class Rcpt extends BaseCommand {
 			}
 		}
 		MailAddress a = path.getAddress();
+		boolean junk = false;
 		if (s.isLocalDomain(a.getAsciiDomain())) {
 			LocalDelivery.Target target;
 			try {
@@ -108,15 +107,42 @@ public class Rcpt extends BaseCommand {
 				p.error(LOCAL_ERROR, "4.3.0", "<" + a + ">: Recipient can't be checked now, try again later");
 				return;
 			}
+			// the recipient's own and the domain's allow and deny list (an alias has the domain's only)
+			AccessList.Decision lists = target == null ? AccessList.Decision.NONE : p.accessDecision(target.user, a, t.from);
+			// the limit on the client's address is made after the recipient is known, so that an allow entry can lift it
+			if (p.recipientRefused(lists.isAllow())) {
+				return;
+			}
 			if (target == null) {
 				p.error(MAILBOX_UNAVAILABLE, "5.1.1", "<" + a + ">: Recipient address rejected: User unknown");
 				return;
 			}
-		} else if (!p.mayRelay()) {
-			p.error(MAILBOX_UNAVAILABLE, "5.7.1", "<" + a + ">: Relay access denied");
-			return;
+			if (lists.isDeny()) {
+				p.logInfo("Refusing <" + a + ">: " + (t.from == null ? "" : t.from) + " from " + p.getClientAddress().getHostAddress()
+						+ " is denied by an access list");
+				p.error(MAILBOX_UNAVAILABLE, "5.7.1", "<" + a + ">: Recipient address rejected: access denied");
+				return;
+			}
+			junk = lists.isJunk();
+			t.localRecipients++;
+			if (lists.isAllow()) {
+				t.allowedRecipients++;
+				if (lists.isAllowedByAddress()) {
+					t.addressAllowedRecipients++;
+				}
+			}
+		} else {
+			if (p.recipientRefused()) {
+				return;
+			}
+			if (!p.mayRelay()) {
+				p.error(MAILBOX_UNAVAILABLE, "5.7.1", "<" + a + ">: Relay access denied");
+				return;
+			}
 		}
-		t.recipients.add(new QueuedRecipient(a, orcpt, notify));
+		QueuedRecipient q = new QueuedRecipient(a, orcpt, notify);
+		q.setJunk(junk);
+		t.recipients.add(q);
 		p.reply(OK, "2.1.5", "Ok");
 	}
 }

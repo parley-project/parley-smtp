@@ -28,6 +28,9 @@ import us.bringardner.parley.smtp.MailAddress;
 import us.bringardner.parley.smtp.SMTP;
 import us.bringardner.parley.smtp.SmtpInput;
 import us.bringardner.parley.smtp.SmtpStreams;
+import us.bringardner.parley.iam.ParleyPrincipal;
+import us.bringardner.parley.iam.UserRegistry;
+import us.bringardner.parley.smtp.abuse.AccessList;
 import us.bringardner.parley.smtp.abuse.ConnectionChecks;
 import us.bringardner.parley.smtp.dkim.ArcResult;
 import us.bringardner.parley.smtp.dkim.DkimResult;
@@ -81,6 +84,11 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 		long chunked;
 		boolean tooLarge;
 		public boolean bdatUsed;
+		/** The recipients in a local domain, and how many of them have an allow entry for this message ({@code AccessList}). */
+		public int localRecipients;
+		public int allowedRecipients;
+		/** ... and how many have an allow entry for the client's address, which also overrides a failed DMARC check. */
+		public int addressAllowedRecipients;
 	}
 
 	private transient SmtpInput in;
@@ -351,11 +359,49 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 	 * Skipped for clients that may relay and aren't logged in.
 	 */
 	public boolean recipientRefused() throws IOException {
+		return recipientRefused(false);
+	}
+
+	/**
+	 * As {@link #recipientRefused()}.
+	 *
+	 * @param exempt true when an allow entry of the recipient lets this client past the limit on its address
+	 *               (a logged-in user's limit always applies)
+	 */
+	public boolean recipientRefused(boolean exempt) throws IOException {
 		ConnectionChecks cc = getSmtpServer().getConnectionChecks();
 		if (isAuthenticated()) {
 			return refuse(cc.checkUserRecipientRate(getPrincipal().getName()), false);
 		}
-		return !mayRelay() && refuse(cc.checkRecipientRate(getClientAddress()), false);
+		return !mayRelay() && !exempt && refuse(cc.checkRecipientRate(getClientAddress()), false);
+	}
+
+	/**
+	 * What the access lists of a local recipient and of the recipient's domain say about this message
+	 * ({@link AccessList#decide}): the user's list first, the domain's list when none of its entries match.
+	 * A registry that can't answer now is the same as no list (logged as a warning).
+	 *
+	 * @param user the recipient's user name, null for an alias (then only the domain's list applies)
+	 */
+	public AccessList.Decision accessDecision(String user, MailAddress recipient, MailAddress sender) {
+		UserRegistry registry = getSmtpServer().getDeliveryConfig().getUserRegistry();
+		if (registry == null) {
+			return AccessList.Decision.NONE;
+		}
+		try {
+			AccessList userList = null;
+			if (user != null) {
+				ParleyPrincipal p = registry.findUser(user);
+				userList = p == null ? null : AccessList.parse(p.getAttribute(AccessList.ATTRIBUTE));
+			}
+			ParleyPrincipal d = registry.findDomain(recipient.getAsciiDomain());
+			AccessList domainList = d == null ? null : AccessList.parse(d.getAttribute(AccessList.ATTRIBUTE));
+			return AccessList.decide(userList, domainList, getClientAddress(), sender);
+		} catch (IOException | RuntimeException e) {
+			// the mail is accepted as it was before the lists (an alias is found without the registry)
+			logWarn("Can't read the access list of " + recipient + ": " + e);
+			return AccessList.Decision.NONE;
+		}
 	}
 
 	/** Check at HELO/EHLO: the name the client gives. Skipped for clients that may relay and on a submission port. */
@@ -907,9 +953,16 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 			DmarcResult dmarc = auth == null ? null : auth.dmarc;
 			DmarcRecord.Policy applied = DmarcRecord.Policy.NONE;
 			String override = null;
+			// the access lists: every recipient in a local domain has an allow entry for the message (the scanner is skipped),
+			// or for the client's address (a failed DMARC check isn't enforced either)
+			boolean scanExempt = t.localRecipients > 0 && t.allowedRecipients == t.localRecipients;
+			boolean authExempt = t.localRecipients > 0 && t.addressAllowedRecipients == t.localRecipients;
 			if (dmarc != null && dmarc.getResult() == DmarcResult.Result.FAIL && getQueue().getConfig().getDmarc().isEnforce()) {
 				applied = dmarc.getDisposition();
-				if (applied != DmarcRecord.Policy.NONE && trustedArc(auth.arc)) {
+				if (applied != DmarcRecord.Policy.NONE && authExempt) {
+					applied = DmarcRecord.Policy.NONE;
+					override = "allowed by an access list entry for " + getClientAddress().getHostAddress();
+				} else if (applied != DmarcRecord.Policy.NONE && trustedArc(auth.arc)) {
 					// a trusted intermediary vouches for the original authentication (RFC 8617 section 7.2)
 					applied = DmarcRecord.Policy.NONE;
 					override = auth.arc.toReportComment();
@@ -924,7 +977,7 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 				return;
 			}
 			quarantine = applied == DmarcRecord.Policy.QUARANTINE;
-			Spam.Outcome spam = checkSpam(t);
+			Spam.Outcome spam = scanExempt ? Spam.Outcome.NONE : checkSpam(t);
 			if (spam.action == SpamVerdict.Action.REJECT) {
 				abortTransaction();
 				reply(MAILBOX_UNAVAILABLE, "5.7.1", spam.text);

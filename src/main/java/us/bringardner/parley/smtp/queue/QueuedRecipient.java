@@ -40,6 +40,8 @@ public final class QueuedRecipient {
 	String remoteMta;
 	/** How many alias expansions led here (to stop loops). */
 	int depth;
+	/** Local delivery goes to the recipient's Junk mailbox (a junk entry of the recipient's or the domain's access list). */
+	boolean junk;
 
 	public QueuedRecipient(MailAddress address, String orcpt, Set<Notify> notify) {
 		this.address = address;
@@ -49,6 +51,15 @@ public final class QueuedRecipient {
 
 	public MailAddress getAddress() {
 		return address;
+	}
+
+	/** @return true when the message goes to this recipient's Junk mailbox (see {@code AccessList}) */
+	public boolean isJunk() {
+		return junk;
+	}
+
+	public void setJunk(boolean junk) {
+		this.junk = junk;
 	}
 
 	public String getOrcpt() {

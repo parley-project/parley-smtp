@@ -203,13 +203,21 @@ public final class LocalDelivery {
 	 * @return the new message's UID
 	 */
 	public long deliver(QueueEntry entry, FileSource content, MailAddress recipient, Target target) throws IOException {
+		return deliver(entry, content, recipient, target, false);
+	}
+
+	/**
+	 * As {@link #deliver(QueueEntry, FileSource, MailAddress, Target)}, to the Junk mailbox when {@code junk}
+	 * is true as well as when the message is quarantined.
+	 */
+	public long deliver(QueueEntry entry, FileSource content, MailAddress recipient, Target target, boolean junk) throws IOException {
 		String header = "Return-Path: <" + (entry.from == null ? "" : entry.from.toString()) + ">\r\n"
 				+ "Delivered-To: " + recipient + "\r\n";
 		MailStore store = new MailStore(target.inbox, MailboxRegistry.get());
 		store.init(config.isCreateDefaultMailboxes());
 		try (InputStream in = new SequenceInputStream(new ByteArrayInputStream(header.getBytes(StandardCharsets.UTF_8)),
 				IoUtils.buffered(content.getInputStream()))) {
-			return store.deliver(in, entry.quarantine).getUid();
+			return store.deliver(in, entry.quarantine || junk).getUid();
 		}
 	}
 }
