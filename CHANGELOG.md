@@ -2,6 +2,10 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Added (2026-12-12: the refusal line of a banned or busy connection)
+
+- **`421 4.7.0` is the line a refused connection is given** (`DEFAULT_SERVER_BUSY_MESSAGE`; `setServerBusyMessage` still overrides it). It is sent when the address is banned for too many failed logins (parley-net `loginBanFailures`, `loginBanWindow`, `loginBanTime`) and when `maxConnections` or `maxConnectionsPerClient` is reached, which used to close the connection without a word.
+
 ### Changed (2026-12-10: aliases, forwarding and DKIM keys are in the user registry)
 
 - **Aliases** are attributes of the users and groups that have them (`alias.NAME=true`), looked up in the registry as mail arrives; the queue's `aliases` file is no longer read (a warning says so). `DeliveryConfig.findAliasMembers` finds an alias's members; `addAlias` is for a program that sets up its own, and those need no question to the registry. `loadAliases` and `setAliases` are removed; `parseAliases` stays, to read an old aliases file.
