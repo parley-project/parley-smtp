@@ -28,6 +28,8 @@ parley.mail.{smtp,submission,submissions}.spf.rejectFail
 # checks of the client before any mail
 parley.mail.{smtp,submission,submissions}.checks.logOnly
 parley.mail.{smtp,submission,submissions}.dnsbl.zones
+parley.mail.{smtp,submission,submissions}.dnsCache.maxEntries
+parley.mail.{smtp,submission,submissions}.dnsCache.share
 parley.mail.{smtp,submission,submissions}.helo.check
 parley.mail.{smtp,submission,submissions}.pregreet.delay
 parley.mail.{smtp,submission,submissions}.rdns.require

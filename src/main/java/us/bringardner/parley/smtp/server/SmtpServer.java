@@ -448,6 +448,44 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		}
 	}
 
+	/**
+	 * The cache of the forwarders' answers (stub mode). This server's own setting wins over the queue's, so each
+	 * server can have a cache or not, and the servers that name the same {@code dnsCache.share} (with the same DNS
+	 * servers) use one cache.
+	 * <ul>
+	 * <li>{@code dnsCache.maxEntries}: the size; 0 is no cache. Default: parley-dns's default size.</li>
+	 * <li>{@code dnsCache.share}: a name; the servers with the same name share a cache. Without one this
+	 * server's cache is its own.</li>
+	 * </ul>
+	 */
+	void setUpDnsCache(ParleyDnsMxResolver r, java.util.Properties q) {
+		String max = inheritedSetting("dnsCache.maxEntries");
+		if (max == null) {
+			max = queueSetting(q, "dnsCache.maxEntries");
+		}
+		int size = us.bringardner.parley.dns.resolve.Cache.getDefaultMaxEntries();
+		if (max != null) {
+			try {
+				size = Integer.parseInt(max);
+			} catch (NumberFormatException e) {
+				logWarn("dnsCache.maxEntries '" + max + "' is not a number; using " + size);
+			}
+		}
+		if (size <= 0) {
+			r.setCache(null);
+			return;
+		}
+		String share = inheritedSetting("dnsCache.share");
+		if (share == null) {
+			share = queueSetting(q, "dnsCache.share");
+		}
+		if (share == null) {
+			r.setCache(new us.bringardner.parley.dns.resolve.Cache(size));
+		} else {
+			r.useSharedCache(share, size);
+		}
+	}
+
 	private void applyQueueSettings(java.util.Properties q, String where) throws IOException {
 		DeliveryConfig c = deliveryConfig;
 		String host = hostname; // this server's own name (it is required to start); the queue's is not read
@@ -506,6 +544,9 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 				// forwarders if they are given, else parley-dns resolves from the root servers
 				ParleyDnsMxResolver r = list == null ? ParleyDnsMxResolver.iterative() : new ParleyDnsMxResolver(ParleyDnsMxResolver.parseServers(list));
 				r.setPreferIpv6(Boolean.parseBoolean(q.getProperty("preferIpv6", "false").trim()));
+				if (list != null) {
+					setUpDnsCache(r, q);
+				}
 				c.setResolver(r);
 				break;
 			}

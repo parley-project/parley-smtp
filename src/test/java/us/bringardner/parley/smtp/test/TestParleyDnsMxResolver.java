@@ -20,6 +20,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import us.bringardner.parley.dns.resolve.Cache;
 import us.bringardner.parley.dns.server.DnsServer;
 import us.bringardner.parley.smtp.queue.ParleyDnsMxResolver;
 import us.bringardner.parley.smtp.queue.DeliveryException;
@@ -348,6 +349,96 @@ public class TestParleyDnsMxResolver {
 				new MxResolver.Route("mail1." + domain, v4, port));
 		String m = relay("fallback.test", r);
 		assertTrue(m.contains("from mx.a.test ([127.0.0.1])"), m);
+	}
+
+	// ------------------------------------------------------------------ the cache (stub mode)
+
+	/** A resolver whose DNS servers can't be reached: nothing answers on its port. */
+	private static ParleyDnsMxResolver unreachable() throws Exception {
+		ParleyDnsMxResolver r = resolver();
+		r.setDnsPort(freePort());
+		r.setTimeout(200);
+		return r;
+	}
+
+	@Test
+	public void testCacheKeepsAnswersAndSharingGivesThemToAnotherResolver() throws Exception {
+		Cache cache = new Cache(100);
+		ParleyDnsMxResolver live = resolver();
+		live.setCache(cache);
+		assertEquals(3, live.resolve("mx.test", 25).size());
+
+		// a resolver that can't reach any server answers from the same cache ...
+		ParleyDnsMxResolver other = unreachable();
+		other.setCache(cache);
+		List<MxResolver.Route> routes = other.resolve("mx.test", 25);
+		assertEquals(3, routes.size(), routes.toString());
+		assertEquals("mail1.mx.test", routes.get(0).host);
+
+		// ... and without the cache there is no answer
+		ParleyDnsMxResolver none = unreachable();
+		assertThrows(DeliveryException.class, () -> none.resolve("mx.test", 25));
+		assertEquals(null, none.getCache(), "no cache unless one is given");
+	}
+
+	@Test
+	public void testCacheKeepsNameErrorsButNotFailures() throws Exception {
+		Cache cache = new Cache(100);
+		ParleyDnsMxResolver live = resolver();
+		live.setCache(cache);
+		DeliveryException first = assertThrows(DeliveryException.class, () -> live.resolve("nope.mx.test", 25));
+		assertTrue(first.isPermanent(), "NXDOMAIN is permanent: " + first);
+
+		ParleyDnsMxResolver other = unreachable();
+		other.setCache(cache);
+		DeliveryException again = assertThrows(DeliveryException.class, () -> other.resolve("nope.mx.test", 25));
+		assertTrue(again.isPermanent(), "answered from the cache, not a temporary failure: " + again);
+
+		// a failure (here SERVFAIL for a name outside every zone) is never kept
+		Cache failures = new Cache(100);
+		ParleyDnsMxResolver r = resolver();
+		r.setCache(failures);
+		DeliveryException failed = assertThrows(DeliveryException.class, () -> r.resolve("outside.invalid", 25));
+		assertFalse(failed.isPermanent(), failed.toString());
+		assertEquals(0, failures.size(), "nothing is kept for a failure");
+	}
+
+	@Test
+	public void testSharedCachesAreFoundByNameServersAndPort() throws Exception {
+		ParleyDnsMxResolver.forgetSharedCaches();
+		try {
+			InetAddress a = InetAddress.getByName("192.0.2.1");
+			InetAddress b = InetAddress.getByName("192.0.2.2");
+			ParleyDnsMxResolver one = new ParleyDnsMxResolver(List.of(a, b));
+			one.useSharedCache("mail", 10);
+			assertEquals(10, one.getCache().getMaxEntries());
+
+			ParleyDnsMxResolver same = new ParleyDnsMxResolver(List.of(a, b));
+			same.useSharedCache("mail", 500);
+			assertTrue(one.getCache() == same.getCache(), "the same name, servers and port share a cache");
+			assertEquals(10, same.getCache().getMaxEntries(), "the first resolver made it");
+
+			ParleyDnsMxResolver otherName = new ParleyDnsMxResolver(List.of(a, b));
+			otherName.useSharedCache("other", 10);
+			assertFalse(one.getCache() == otherName.getCache(), "another name");
+
+			ParleyDnsMxResolver otherOrder = new ParleyDnsMxResolver(List.of(b, a));
+			otherOrder.useSharedCache("mail", 10);
+			assertFalse(one.getCache() == otherOrder.getCache(), "the servers in another order");
+
+			ParleyDnsMxResolver otherServers = new ParleyDnsMxResolver(List.of(a));
+			otherServers.useSharedCache("mail", 10);
+			assertFalse(one.getCache() == otherServers.getCache(), "other servers");
+
+			ParleyDnsMxResolver otherPort = new ParleyDnsMxResolver(List.of(a, b));
+			otherPort.setDnsPort(5353);
+			otherPort.useSharedCache("mail", 10);
+			assertFalse(one.getCache() == otherPort.getCache(), "another port");
+
+			assertThrows(IllegalArgumentException.class, () -> one.useSharedCache("", 10));
+		} finally {
+			ParleyDnsMxResolver.forgetSharedCaches();
+		}
 	}
 
 }

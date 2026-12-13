@@ -2,6 +2,12 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Added (2026-12-12: a cache for the forwarders' answers)
+
+- **`ParleyDnsMxResolver` in stub mode (the servers of `dnsServers`) can keep the answers it gets** in a parley-dns `Cache`, so a name asked again is not sent to the DNS servers again for as long as its records' lifetimes allow (MX, A, AAAA, and the DKIM, SPF and DMARC lookups). A name error (NXDOMAIN) and an empty answer are kept as RFC 2308 says; a timeout or server failure never is. The iterative mode is unchanged (it has parley-dns's own cache).
+  - `setCache(Cache)` gives a resolver a cache of its own or the same one as another (null, the resolver's default, is none); `useSharedCache(name, maxEntries)` gives every resolver that asks for the same name, the same DNS servers in the same order and the same port one cache (a resolver with other servers or another port under that name gets its own, so answers of different servers are never mixed).
+  - **Settings**: `dnsCache.maxEntries` (default 10,000; `0` is no cache) and `dnsCache.share` (a name), in the queue's `queue.properties` or, for one server, under its prefix (`parley.mail.smtp.dnsCache.maxEntries`; a server's own setting wins; the submission servers take the relay's). Without them each SMTP server that uses `dnsServers` has a cache of its own; naming the same share makes the three servers use one.
+
 ### Added (2026-12-12: allow and deny lists)
 
 - **Allow, deny and junk lists** of a user and of a domain, kept as the attribute `accessList` of that user or domain in the user registry (`AccessList`). An entry is `allow`, `deny` or `junk` and a value, entries separated by `;`: `deny 192.0.2.0/24;junk spammer@example.org;allow example.net`. The value is a client address or CIDR network, the envelope sender's address, or the envelope sender's domain (with its subdomains).
