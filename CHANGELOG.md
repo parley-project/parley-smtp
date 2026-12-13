@@ -2,9 +2,21 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Added (2026-12-12: a cache for the JDK resolver's MX answers)
+
+- **`DnsMxResolver` (the JDK's DNS provider, the default resolver) keeps the MX answers it gets**, so a domain asked again is not looked up again: it opened a new JNDI context for every lookup. The JDK gives no record lifetimes, so a domain's MX records are kept for `mxCache.expireAfter` (default 5 minutes) and a domain that doesn't exist, or has neither MX nor address, for the shorter `mxCache.notFoundExpireAfter` (1 minute); a timeout or server failure is never kept, and the order among equal preferences is still chosen at random for each message. Uses `ExpiringCache` from parley-core.
+  - **Settings** (the queue's `queue.properties`, or one server's own under its prefix, which wins; the submission servers take the relay's): `mxCache.maxEntries` (default 10,000; `0` is no cache), `mxCache.expireAfter`, `mxCache.notFoundExpireAfter` and `mxCache.share` (servers that name the same share use one cache). **On by default, each SMTP server with a cache of its own.** In code: `setCache(maxEntries, expireAfter, notFoundExpireAfter)` and `useSharedCache(name, ...)`; a resolver you make yourself has no cache until you set one.
+
+### Added (2026-12-12: a cache for the forwarders' answers)
+
+- **`ParleyDnsMxResolver` in stub mode (the servers of `dnsServers`) can keep the answers it gets** in a parley-dns `Cache`, so a name asked again is not sent to the DNS servers again for as long as its records' lifetimes allow (MX, A, AAAA, and the DKIM, SPF and DMARC lookups). A name error (NXDOMAIN) and an empty answer are kept as RFC 2308 says; a timeout or server failure never is. The iterative mode is unchanged (it has parley-dns's own cache).
+  - `setCache(Cache)` gives a resolver a cache of its own or the same one as another (null, the resolver's default, is none); `useSharedCache(name, maxEntries)` gives every resolver that asks for the same name, the same DNS servers in the same order and the same port one cache (a resolver with other servers or another port under that name gets its own, so answers of different servers are never mixed).
+  - **Settings**: `dnsCache.maxEntries` (default 10,000; `0` is no cache) and `dnsCache.share` (a name), in the queue's `queue.properties` or, for one server, under its prefix (`parley.mail.smtp.dnsCache.maxEntries`; a server's own setting wins; the submission servers take the relay's). Without them each SMTP server that uses `dnsServers` has a cache of its own; naming the same share makes the three servers use one.
+
 ### Changed (2026-12-12: Dnsbl uses the shared ExpiringCache)
 
 - The block list cache (`Dnsbl`) now uses `us.bringardner.parley.core.cache.ExpiringCache`. An answer, listed or not, is still kept for 10 minutes, a lookup that failed is still not kept, and at most 10,000 addresses are kept; but when the limit is reached the address used least recently is dropped, where before every answer was dropped at once and a flood of different addresses (a spam run) made the next connections ask every block list again. The lifetime uses the monotonic clock, so a change to the system time no longer shifts it.
+
 
 ### Added (2026-12-12: allow and deny lists)
 

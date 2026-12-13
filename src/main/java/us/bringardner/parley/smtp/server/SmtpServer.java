@@ -29,6 +29,7 @@ import us.bringardner.parley.smtp.dmarc.DmarcReporter;
 import us.bringardner.parley.smtp.dmarc.PublicSuffixList;
 import us.bringardner.parley.smtp.abuse.ConnectionChecks;
 import us.bringardner.parley.smtp.spf.Spf;
+import us.bringardner.parley.smtp.queue.DnsMxResolver;
 import us.bringardner.parley.smtp.queue.ParleyDnsMxResolver;
 import us.bringardner.parley.smtp.queue.DeliveryConfig;
 import us.bringardner.parley.smtp.queue.MailQueue;
@@ -448,6 +449,96 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		}
 	}
 
+	/**
+	 * The cache of the forwarders' answers (stub mode). This server's own setting wins over the queue's, so each
+	 * server can have a cache or not, and the servers that name the same {@code dnsCache.share} (with the same DNS
+	 * servers) use one cache.
+	 * <ul>
+	 * <li>{@code dnsCache.maxEntries}: the size; 0 is no cache. Default: parley-dns's default size.</li>
+	 * <li>{@code dnsCache.share}: a name; the servers with the same name share a cache. Without one this
+	 * server's cache is its own.</li>
+	 * </ul>
+	 */
+	/** A setting of this server, else the queue's, else null */
+	private String serverOrQueueSetting(java.util.Properties q, String name) {
+		String v = inheritedSetting(name);
+		return v != null ? v : queueSetting(q, name);
+	}
+
+	/** A duration setting (30s, 5m; a bare number is ms), or the default when it is missing or not a duration */
+	private long durationOr(java.util.Properties q, String name, long defaultMillis) {
+		String v = serverOrQueueSetting(q, name);
+		if (v == null) {
+			return defaultMillis;
+		}
+		try {
+			return us.bringardner.parley.core.util.Durations.parse(v);
+		} catch (RuntimeException e) {
+			logWarn(name + " '" + v + "' is not a duration; using " + us.bringardner.parley.core.util.Durations.format(defaultMillis));
+			return defaultMillis;
+		}
+	}
+
+	/**
+	 * The cache of the JDK resolver's MX answers. This server's own setting wins over the queue's, so each server can
+	 * have a cache or not, and the servers that name the same {@code mxCache.share} use one cache.
+	 * <ul>
+	 * <li>{@code mxCache.maxEntries}: the number of domains kept; 0 is no cache (default 10,000).</li>
+	 * <li>{@code mxCache.expireAfter}: how long a domain's MX records are kept (default 5 minutes; the JDK's DNS
+	 * provider doesn't give the records' own lifetimes).</li>
+	 * <li>{@code mxCache.notFoundExpireAfter}: how long a domain that doesn't exist is kept (default 1 minute).</li>
+	 * <li>{@code mxCache.share}: a name; the servers with the same name share a cache. Without one this server's cache
+	 * is its own.</li>
+	 * </ul>
+	 */
+	void setUpMxCache(DnsMxResolver r, java.util.Properties q) {
+		int size = 10000;
+		String max = serverOrQueueSetting(q, "mxCache.maxEntries");
+		if (max != null) {
+			try {
+				size = Integer.parseInt(max);
+			} catch (NumberFormatException e) {
+				logWarn("mxCache.maxEntries '" + max + "' is not a number; using " + size);
+			}
+		}
+		long found = durationOr(q, "mxCache.expireAfter", DnsMxResolver.DEFAULT_EXPIRE_AFTER_MILLIS);
+		long notFound = durationOr(q, "mxCache.notFoundExpireAfter", DnsMxResolver.DEFAULT_NOT_FOUND_EXPIRE_AFTER_MILLIS);
+		String share = serverOrQueueSetting(q, "mxCache.share");
+		if (share == null) {
+			r.setCache(size, found, notFound);
+		} else {
+			r.useSharedCache(share, size, found, notFound);
+		}
+	}
+
+	void setUpDnsCache(ParleyDnsMxResolver r, java.util.Properties q) {
+		String max = inheritedSetting("dnsCache.maxEntries");
+		if (max == null) {
+			max = queueSetting(q, "dnsCache.maxEntries");
+		}
+		int size = us.bringardner.parley.dns.resolve.Cache.getDefaultMaxEntries();
+		if (max != null) {
+			try {
+				size = Integer.parseInt(max);
+			} catch (NumberFormatException e) {
+				logWarn("dnsCache.maxEntries '" + max + "' is not a number; using " + size);
+			}
+		}
+		if (size <= 0) {
+			r.setCache(null);
+			return;
+		}
+		String share = inheritedSetting("dnsCache.share");
+		if (share == null) {
+			share = queueSetting(q, "dnsCache.share");
+		}
+		if (share == null) {
+			r.setCache(new us.bringardner.parley.dns.resolve.Cache(size));
+		} else {
+			r.useSharedCache(share, size);
+		}
+	}
+
 	private void applyQueueSettings(java.util.Properties q, String where) throws IOException {
 		DeliveryConfig c = deliveryConfig;
 		String host = hostname; // this server's own name (it is required to start); the queue's is not read
@@ -506,6 +597,9 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 				// forwarders if they are given, else parley-dns resolves from the root servers
 				ParleyDnsMxResolver r = list == null ? ParleyDnsMxResolver.iterative() : new ParleyDnsMxResolver(ParleyDnsMxResolver.parseServers(list));
 				r.setPreferIpv6(Boolean.parseBoolean(q.getProperty("preferIpv6", "false").trim()));
+				if (list != null) {
+					setUpDnsCache(r, q);
+				}
 				c.setResolver(r);
 				break;
 			}
@@ -521,6 +615,9 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			}
 		} catch (IOException | RuntimeException e) {
 			logError("Can't set up the " + tmp + " resolver; using the JDK resolver", e);
+		}
+		if (c.getResolver() instanceof DnsMxResolver) {
+			setUpMxCache((DnsMxResolver) c.getResolver(), q);
 		}
 		if (c.getResolver() instanceof ParleyDnsMxResolver) {
 			// the same DNS servers as for MX lookups, for the checks of incoming mail too

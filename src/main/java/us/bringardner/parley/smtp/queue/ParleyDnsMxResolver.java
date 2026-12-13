@@ -6,8 +6,10 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 
 import us.bringardner.parley.dns.A;
@@ -16,6 +18,8 @@ import us.bringardner.parley.dns.DNS;
 import us.bringardner.parley.dns.Message;
 import us.bringardner.parley.dns.Mx;
 import us.bringardner.parley.dns.RR;
+import us.bringardner.parley.dns.Section;
+import us.bringardner.parley.dns.resolve.Cache;
 import us.bringardner.parley.dns.resolve.Lookup;
 import us.bringardner.parley.dns.resolve.LookupResult;
 import us.bringardner.parley.dns.resolve.Resolver;
@@ -33,6 +37,10 @@ import us.bringardner.parley.dns.resolve.Resolver;
  * servers (IANA's list in the parley-dns jar, or the {@code root.hints} of its DNS directory) and caches
  * answers and delegations.</li>
  * </ul>
+ * The stub mode can keep the answers it gets in a parley-dns {@link Cache} (none until {@link #setCache} or
+ * {@link #useSharedCache}), so a name asked again is not sent to the DNS servers again for as long as its records'
+ * lifetimes allow. The iterative mode has its own cache in parley-dns and ignores this one.
+ * <p>
  * Rules: MX records by preference (random among equals); the domain's own
  * address when there is no MX ("implicit MX"); RFC 7505 null MX ("0 .") and
  * NXDOMAIN are permanent failures; timeouts and server failures are temporary.
@@ -52,6 +60,7 @@ public class ParleyDnsMxResolver implements MxResolver {
 	private int retries = 2;
 	private int maxAddressesPerHost = 2;
 	private boolean preferIpv6;
+	private volatile Cache cache;
 	private final Random random = new Random();
 
 	/** Stub mode with the given recursive DNS servers, tried in order. */
@@ -131,6 +140,53 @@ public class ParleyDnsMxResolver implements MxResolver {
 	/** How many addresses of each family to try for each mail host. */
 	public void setMaxAddressesPerHost(int max) {
 		this.maxAddressesPerHost = Math.max(1, max);
+	}
+
+	// ------------------------------------------------------------------ cache
+
+	/** Caches shared by name (see {@link #useSharedCache}), in the whole process. */
+	private static final Map<String, Cache> SHARED = new HashMap<>();
+
+	/**
+	 * The cache of this resolver's answers (stub mode), or null for none. Give it a cache of your own to keep
+	 * the answers apart, or the same cache to several resolvers to share them.
+	 */
+	public void setCache(Cache cache) {
+		this.cache = cache;
+	}
+
+	public Cache getCache() {
+		return cache;
+	}
+
+	/**
+	 * Use the cache that is shared under this name: every resolver that asks for the same name, and that asks the
+	 * same DNS servers (the same addresses, in the same order) on the same port, gets the same cache, so they
+	 * share answers. A resolver with other servers or another port under the same name gets a cache of its own,
+	 * as the same name must not mix the answers of different servers. Call it after {@link #setDnsPort}.
+	 * The first resolver to ask makes the cache with {@code maxEntries}; the others get it as it is.
+	 *
+	 * @param name a name chosen by whoever sets the servers up
+	 * @param maxEntries the size of the cache, if it is made now
+	 */
+	public void useSharedCache(String name, int maxEntries) {
+		if (name == null || name.isEmpty()) {
+			throw new IllegalArgumentException("A shared cache needs a name");
+		}
+		StringBuilder key = new StringBuilder(name).append('|').append(dnsPort);
+		for (InetAddress server : servers) {
+			key.append('|').append(server.getHostAddress());
+		}
+		synchronized (SHARED) {
+			cache = SHARED.computeIfAbsent(key.toString(), k -> new Cache(maxEntries));
+		}
+	}
+
+	/** Forget every shared cache (resolvers that hold one keep it). For tests. */
+	public static void forgetSharedCaches() {
+		synchronized (SHARED) {
+			SHARED.clear();
+		}
 	}
 
 	// ------------------------------------------------------------------ MxResolver
@@ -329,6 +385,15 @@ public class ParleyDnsMxResolver implements MxResolver {
 			}
 			return m;
 		}
+		Cache kept = cache;
+		Section question = null;
+		if (kept != null) {
+			question = new Section(name, type, DNS.IN);
+			Message hit = kept.get(question);
+			if (hit != null) {
+				return hit;
+			}
+		}
 		String last = "no answer";
 		for (InetAddress server : servers) {
 			try {
@@ -346,6 +411,9 @@ public class ParleyDnsMxResolver implements MxResolver {
 				}
 				int rcode = r.getResponseCode();
 				if (rcode == 0 || rcode == DNS.NAME_ERROR) {
+					if (kept != null) {
+						kept.put(r); // only an answer: a failure is never kept
+					}
 					return r;
 				}
 				last = server.getHostAddress() + " returned rcode " + rcode;
