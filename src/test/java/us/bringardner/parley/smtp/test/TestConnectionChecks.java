@@ -104,6 +104,41 @@ public class TestConnectionChecks {
 	}
 
 	@Test
+	public void dnsblKeepsAnswersAndDoesNotKeepFailures() throws Exception {
+		Map<String, Object> zone = new HashMap<>();
+		zone.put("1.2.0.192.bl.test", a("127.0.0.2"));
+		zone.put("3.2.0.192.bl.test", Arrays.asList("TIMEOUT"));
+		TestSpfSuite.Zone inner = new TestSpfSuite.Zone(zone);
+		java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+		us.bringardner.parley.smtp.spf.SpfDns dns = (name, type) -> {
+			asked.incrementAndGet();
+			return inner.lookup(name, type);
+		};
+		Dnsbl d = new Dnsbl();
+		d.setZones(Arrays.asList("bl.test"));
+
+		assertEquals("bl.test", d.listedIn(InetAddress.getByName("192.0.2.1"), dns));
+		int afterFirst = asked.get();
+		assertEquals("bl.test", d.listedIn(InetAddress.getByName("192.0.2.1"), dns));
+		assertEquals(afterFirst, asked.get(), "a listing is kept");
+
+		assertNull(d.listedIn(InetAddress.getByName("192.0.2.77"), dns));
+		int afterNotListed = asked.get();
+		assertNull(d.listedIn(InetAddress.getByName("192.0.2.77"), dns));
+		assertEquals(afterNotListed, asked.get(), "that an address is not listed is kept too");
+
+		assertNull(d.listedIn(InetAddress.getByName("192.0.2.3"), dns));
+		int afterFailed = asked.get();
+		assertNull(d.listedIn(InetAddress.getByName("192.0.2.3"), dns));
+		assertTrue(asked.get() > afterFailed, "a failed lookup is not kept, so it is asked again");
+
+		d.setZones(Arrays.asList("bl.test"));
+		int beforeClear = asked.get();
+		assertEquals("bl.test", d.listedIn(InetAddress.getByName("192.0.2.1"), dns));
+		assertTrue(asked.get() > beforeClear, "changing the zones forgets what was kept");
+	}
+
+	@Test
 	public void checkBlockListGivesTheRefusal() throws Exception {
 		Map<String, Object> zone = new HashMap<>();
 		zone.put("1.2.0.192.bl.test", a("127.0.0.2"));

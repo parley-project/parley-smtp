@@ -2,6 +2,10 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-12: Dnsbl uses the shared ExpiringCache)
+
+- The block list cache (`Dnsbl`) now uses `us.bringardner.parley.core.cache.ExpiringCache`. An answer, listed or not, is still kept for 10 minutes, a lookup that failed is still not kept, and at most 10,000 addresses are kept; but when the limit is reached the address used least recently is dropped, where before every answer was dropped at once and a flood of different addresses (a spam run) made the next connections ask every block list again. The lifetime uses the monotonic clock, so a change to the system time no longer shifts it.
+
 ### Added (2026-12-12: allow and deny lists)
 
 - **Allow, deny and junk lists** of a user and of a domain, kept as the attribute `accessList` of that user or domain in the user registry (`AccessList`). An entry is `allow`, `deny` or `junk` and a value, entries separated by `;`: `deny 192.0.2.0/24;junk spammer@example.org;allow example.net`. The value is a client address or CIDR network, the envelope sender's address, or the envelope sender's domain (with its subdomains).

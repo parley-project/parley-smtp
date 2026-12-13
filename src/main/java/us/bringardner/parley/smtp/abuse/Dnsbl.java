@@ -4,9 +4,9 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
+import us.bringardner.parley.core.cache.ExpiringCache;
 import us.bringardner.parley.dns.DNS;
 import us.bringardner.parley.dns.RR;
 import us.bringardner.parley.dns.ReverseName;
@@ -23,21 +23,13 @@ import us.bringardner.parley.smtp.spf.SpfDns;
  */
 public final class Dnsbl {
 
-	private static final long CACHE_MILLIS = 10 * 60_000;
+	private static final long CACHE_NANOS = TimeUnit.MINUTES.toNanos(10);
+	/** At most this many addresses are kept; past it the one used least recently is dropped. */
 	private static final int MAX_CACHED = 10_000;
 
-	private static final class Entry {
-		final String zone;
-		final long expires;
-
-		Entry(String zone, long expires) {
-			this.zone = zone;
-			this.expires = expires;
-		}
-	}
-
 	private volatile List<String> zones = new ArrayList<>();
-	private final Map<String, Entry> cache = new ConcurrentHashMap<>();
+	/** The zone that lists an address, or null (kept) if none does. */
+	private final ExpiringCache<String, String> cache = new ExpiringCache<>(MAX_CACHED);
 
 	/** The zones to ask (spam.example.org...), in order; the first that lists the address wins. */
 	public void setZones(List<String> zones) {
@@ -73,11 +65,11 @@ public final class Dnsbl {
 			return null;
 		}
 		String key = ip.getHostAddress();
-		long now = System.currentTimeMillis();
-		Entry e = cache.get(key);
-		if (e != null && e.expires > now) {
-			return e.zone.isEmpty() ? null : e.zone;
+		ExpiringCache.Kept<String> kept = cache.get(key);
+		if (kept != null) {
+			return kept.value();
 		}
+		long generation = cache.generation();
 		String reversed = ReverseName.of(ip);
 		reversed = reversed.substring(0, reversed.indexOf(ip instanceof Inet6Address ? ".ip6.arpa" : ".in-addr.arpa"));
 		String found = "";
@@ -99,10 +91,7 @@ public final class Dnsbl {
 			}
 		}
 		if (complete) {
-			if (cache.size() >= MAX_CACHED) {
-				cache.clear();
-			}
-			cache.put(key, new Entry(found, now + CACHE_MILLIS));
+			cache.put(key, found.isEmpty() ? null : found, CACHE_NANOS, generation);
 		}
 		return found.isEmpty() ? null : found;
 	}
