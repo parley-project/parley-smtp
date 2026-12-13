@@ -30,6 +30,10 @@ parley.mail.{smtp,submission,submissions}.checks.logOnly
 parley.mail.{smtp,submission,submissions}.dnsbl.zones
 parley.mail.{smtp,submission,submissions}.dnsCache.maxEntries
 parley.mail.{smtp,submission,submissions}.dnsCache.share
+parley.mail.{smtp,submission,submissions}.mxCache.expireAfter
+parley.mail.{smtp,submission,submissions}.mxCache.maxEntries
+parley.mail.{smtp,submission,submissions}.mxCache.notFoundExpireAfter
+parley.mail.{smtp,submission,submissions}.mxCache.share
 parley.mail.{smtp,submission,submissions}.helo.check
 parley.mail.{smtp,submission,submissions}.pregreet.delay
 parley.mail.{smtp,submission,submissions}.rdns.require
