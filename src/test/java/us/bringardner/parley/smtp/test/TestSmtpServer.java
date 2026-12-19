@@ -122,7 +122,7 @@ public class TestSmtpServer {
 		c.addAlias("loop2", "loop1");
 		a.startAndWait(10000);
 
-		submission = new SmtpServer(0, SmtpServer.SMTP_NAME, false, true); // a submission server from the start
+		submission = new SmtpServer(0, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX); // a submission server from the start
 		submission.setMaildropRoot(rootA);
 		submission.setHostname("mx.a.test");
 		submission.setLoginFailureDelay(0);
@@ -303,8 +303,27 @@ public class TestSmtpServer {
 					30000, "the queues to empty");
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
+		} catch (AssertionError e) {
+			throw new AssertionError(e.getMessage() + ": " + describeQueue(a) + describeQueue(b), e);
 		}
 		deleteAll(root.getChild(maildrop));
+	}
+
+	/** What a queue still holds and why, for a failure message. */
+	static String describeQueue(SmtpServer s) {
+		if (s == null) {
+			return "";
+		}
+		StringBuilder sb = new StringBuilder(" [");
+		for (var e : s.getQueue().getEntries()) {
+			sb.append(e.getId()).append(" from ").append(e.getFrom());
+			for (var r : e.getRecipients()) {
+				sb.append(" to ").append(r.getAddress()).append(' ').append(r.getStatus()).append(" attempts=").append(r.getAttempts())
+						.append(' ').append(r.getLastStatus()).append(' ').append(r.getLastResult());
+			}
+			sb.append("; ");
+		}
+		return sb.append(']').toString();
 	}
 
 	static void waitFor(BooleanSupplier condition, long millis, String what) throws InterruptedException {
@@ -406,7 +425,10 @@ public class TestSmtpServer {
 			assertTrue(c.sendMail("x@ext.test", "tony@a.test", MESSAGE).startsWith("250 2.0.0 Ok: queued as "));
 			c.ok("MAIL FROM:<>", "250");
 			assertTrue(c.cmd("RCPT TO:<nobody@a.test>").startsWith("550 5.1.1"));
-			assertTrue(c.cmd("RCPT TO:<someone@b.test>").startsWith("550 5.7.1"), "not an open relay");
+			// RCPT refuses nothing for being outside the local domains: a client that may not relay is refused at DATA
+			c.ok("RCPT TO:<someone@b.test>", "250");
+			assertTrue(c.cmd("DATA").startsWith("554 5.7.1 Relay access denied"), "not an open relay");
+			c.ok("MAIL FROM:<>", "250");
 			c.ok("RCPT TO:<Postmaster>", "250 2.1.5");
 			c.ok("RCPT TO:<tony+news@A.TEST>", "250"); // subaddress, domain in any case
 			c.ok("DATA", "354");
@@ -444,6 +466,7 @@ public class TestSmtpServer {
 
 	@Test
 	public void testRelayNetworks() throws Exception {
+		reset(rootB, "team");
 		SmtpServer trusted = server(rootA, "mx.a.test", "a.test");
 		trusted.setQueue(a.getQueue());
 		trusted.addRelayNetwork("127.0.0.0/8");
@@ -453,9 +476,13 @@ public class TestSmtpServer {
 			c.ok("MAIL FROM:<app@a.test>", "250");
 			c.ok("RCPT TO:<someone@b.test>", "250 2.1.5");
 			c.ok("RSET", "250");
+			// a client in relayNetworks may send to other domains: DATA is not refused
+			assertTrue(c.sendMail("app@a.test", "team1@b.test", "From: app@a.test\r\nSubject: from the network\r\n\r\nhi\r\n")
+					.startsWith("250 2.0.0"));
 		} finally {
 			trusted.stop();
 		}
+		waitFor(() -> count(rootB, "team") == 1, 30000, "relay from a trusted network");
 	}
 
 	/** AUTH with SCRAM; returns the final reply. */
@@ -732,7 +759,10 @@ public class TestSmtpServer {
 			ehlo = c.cmd("EHLO client.example");
 			assertTrue(ehlo.contains("AUTH PLAIN LOGIN"), ehlo);
 			assertFalse(ehlo.contains("STARTTLS"), ehlo);
-			assertTrue(c.cmd("MAIL FROM:<tony@a.test>").startsWith("530 5.7.0 Authentication required"));
+			// MAIL needs no login: whether the client may send to other domains is decided at DATA
+			c.ok("MAIL FROM:<tony@a.test>", "250");
+			c.ok("RCPT TO:<team1@b.test>", "250");
+			assertTrue(c.cmd("DATA").startsWith("554 5.7.1 Relay access denied"));
 			assertTrue(c.cmd("AUTH PLAIN " + plain("tony", "wrong")).startsWith("535 5.7.8"));
 			// AUTH LOGIN
 			assertEquals("334 VXNlcm5hbWU6", c.cmd("AUTH LOGIN"));
@@ -799,7 +829,8 @@ public class TestSmtpServer {
 		try (Client c = new Client(a.getLocalPort())) {
 			c.ok("EHLO client.example", "250");
 			c.ok("MAIL FROM:<>", "250");
-			assertTrue(c.cmd("RCPT TO:<x@nosuch.test>").startsWith("550 5.7.1"), "no relay for strangers");
+			c.ok("RCPT TO:<x@nosuch.test>", "250");
+			assertTrue(c.cmd("DATA").startsWith("554 5.7.1 Relay access denied"), "no relay for strangers");
 		}
 	}
 
@@ -1042,23 +1073,119 @@ public class TestSmtpServer {
 		}
 	}
 
-	/** loginTimeLimit applies to submission, where a login is needed, not to receiving mail */
+	/** loginTimeLimit applies to every server: it ends when MAIL starts or a login succeeds, and a client that does neither is closed. */
 	@Test
 	public void testLoginTimeLimit() throws Exception {
 		submission.setLoginTimeLimit(300);
 		a.setLoginTimeLimit(300);
-		try (Client sub = new Client(submission.getLocalPort()); Client mx = new Client(a.getLocalPort())) {
+		try (Client sub = new Client(submission.getLocalPort()); Client mx = new Client(a.getLocalPort());
+				Client idle = new Client(a.getLocalPort())) {
 			assertTrue(sub.cmd("EHLO client.example").startsWith("250"));
 			assertTrue(mx.cmd("EHLO client.example").startsWith("250"));
+			assertTrue(idle.cmd("EHLO client.example").startsWith("250"));
+			// MAIL ends the limit for that connection only
+			assertTrue(mx.cmd("MAIL FROM:<x@ext.test>").startsWith("250"));
 			Thread.sleep(1000);
 			// told why (421 4.4.2), then closed
 			assertEquals("421 4.4.2 mx.a.test Error: no login in time", sub.line());
-			assertNull(sub.line(), "submission without a login is closed after the limit");
-			assertTrue(mx.cmd("NOOP").startsWith("250"), "receiving mail needs no login");
+			assertNull(sub.line(), "a connection that neither logs in nor starts mail is closed after the limit");
+			assertEquals("421 4.4.2 mx.a.test Error: no login in time", idle.line());
+			assertNull(idle.line());
+			assertTrue(mx.cmd("NOOP").startsWith("250"), "starting mail ended the limit");
 		} finally {
 			submission.setLoginTimeLimit(0);
 			a.setLoginTimeLimit(0);
 		}
+	}
+
+	/** No server has a role: a client that may not relay is refused at DATA for an outside recipient, whatever the port. */
+	@Test
+	public void testOutsideRecipientIsRefusedAtDataOnEveryServer() throws Exception {
+		for (SmtpServer s : new SmtpServer[] {a, submission}) {
+			try (Client c = new Client(s.getLocalPort())) {
+				c.ok("EHLO client.example", "250");
+				c.ok("MAIL FROM:<x@ext.test>", "250");
+				c.ok("RCPT TO:<tony@a.test>", "250");
+				c.ok("RCPT TO:<someone@ext.test>", "250"); // RCPT refuses nothing for being outside the local domains
+				String reply = c.cmd("DATA");
+				assertTrue(reply.startsWith("554 5.7.1 Relay access denied: log in to send to other domains"), reply);
+				// the whole message is refused, the session goes on and a message for local users only is taken
+				assertTrue(c.cmd("NOOP").startsWith("250"));
+				c.ok("MAIL FROM:<x@ext.test>", "250");
+				c.ok("RCPT TO:<someone@ext.test>", "250");
+				assertTrue(c.cmd("RSET").startsWith("250"));
+			}
+		}
+	}
+
+	/** requireTls refuses MAIL before STARTTLS on every server, not only on submission. */
+	@Test
+	public void testRequireTlsAtMailOnEveryServer() throws Exception {
+		for (SmtpServer s : new SmtpServer[] {a, submission}) {
+			s.setRequireTls(true);
+			try (Client c = new Client(s.getLocalPort())) {
+				c.ok("EHLO client.example", "250");
+				assertTrue(c.cmd("MAIL FROM:<x@ext.test>").startsWith("530 5.7.0"));
+				c.ok("STARTTLS", "220 2.0.0");
+				c.startTls();
+				c.ok("EHLO client.example", "250");
+				c.ok("MAIL FROM:<x@ext.test>", "250");
+			} finally {
+				s.setRequireTls(false);
+			}
+		}
+	}
+
+	/** A connection that sends too many commands that start no mail is closed; MAIL starts the count again. */
+	@Test
+	public void testMaxNonMailCommands() throws Exception {
+		assertEquals(20, new SmtpServer(0, SmtpServer.SMTP_NAME, false).getMaxNonMailCommands(), "the default");
+		a.setMaxNonMailCommands(3);
+		try (Client c = new Client(a.getLocalPort())) {
+			c.ok("EHLO client.example", "250");
+			for (int i = 0; i < 3; i++) {
+				c.ok("NOOP", "250");
+			}
+			c.ok("MAIL FROM:<x@ext.test>", "250");
+			for (int i = 0; i < 3; i++) {
+				c.ok("NOOP", "250");
+			}
+			assertTrue(c.cmd("NOOP").startsWith("421 4.7.0"));
+			assertNull(c.reply(), "closed");
+		} finally {
+			a.setMaxNonMailCommands(20);
+		}
+	}
+
+	/** A server's own default login limit is 5 minutes. */
+	@Test
+	public void testLoginTimeLimitDefaultsToFiveMinutes() throws Exception {
+		assertEquals(5 * 60 * 1000, new SmtpServer(0, SmtpServer.SMTP_NAME, false).getLoginTimeLimit());
+		assertEquals(5 * 60 * 1000, new SmtpServer(0, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX).getLoginTimeLimit());
+	}
+
+	/** Date and Message-ID are added for a client that may relay, and not for one that may not. */
+	@Test
+	public void testDateAndMessageIdOnlyForAClientThatMayRelay() throws Exception {
+		reset(rootA, "tony");
+		try (Client c = new Client(a.getLocalPort())) {
+			c.ok("EHLO client.example", "250");
+			assertTrue(c.sendMail("x@ext.test", "tony@a.test", "From: x@ext.test\r\nSubject: nodate\r\n\r\nhi\r\n").startsWith("250"));
+		}
+		try (Client c = new Client(submission.getLocalPort())) {
+			c.ok("EHLO client.example", "250");
+			c.ok("AUTH PLAIN " + plain("tony", "secret"), "235");
+			assertTrue(c.sendMail("tony@a.test", "tony@a.test", "From: tony@a.test\r\nSubject: nodate2\r\n\r\nhi\r\n").startsWith("250"));
+		}
+		waitFor(() -> count(rootA, "tony") == 2, 30000, "both messages");
+		String outside = find(inbox(rootA, "tony"), "Subject: nodate\r\n");
+		assertNotNull(outside);
+		assertFalse(outside.contains("\r\nDate: "), outside);
+		assertFalse(outside.contains("\r\nMessage-ID: "), outside);
+		String relayed = find(inbox(rootA, "tony"), "Subject: nodate2");
+		assertNotNull(relayed);
+		assertTrue(relayed.contains("\r\nDate: "), relayed);
+		assertTrue(relayed.contains("\r\nMessage-ID: <"), relayed);
 	}
 
 	/** Keeps the errors a session logs, so a test can check them. */

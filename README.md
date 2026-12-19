@@ -56,7 +56,7 @@ relay.setMaildropRoot(rootFileSource);             // the same root as POP3 and 
 relay.setHostname("mx.example.com");
 relay.start();
 
-SmtpServer submission = SmtpServer.submissionServer(false);   // port 587
+SmtpServer submission = new SmtpServer(587, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX);   // port 587
 submission.setMaildropRoot(rootFileSource);        // the same queue: .smtp-queue under the root
 submission.setHostname("mx.example.com");
 submission.start();
@@ -122,9 +122,12 @@ The server follows RFC 5321 and its pending revision, draft-ietf-emailcore-rfc53
 ### Who can send what
 
 - **Mail for the local domains** (the domains in the user registry) is accepted from anyone, but only for existing users, aliases and `postmaster`. Unknown users get `550 5.1.1`. A `+detail` suffix is ignored when looking up the user.
-- **Mail for other domains** is accepted only from authenticated users (who need the `write` permission) or from `parley.mail.smtp.relayNetworks`. Everyone else gets `550 5.7.1 Relay access denied`, so the server is not an open relay.
-- **Submission servers** (port 587/465) require AUTH and add `Date` and `Message-ID` when they're missing.
-- **requireTls:** with `parley.mail.smtp.requireTls`, AUTH is offered only after STARTTLS. It is off by default, as for POP3 and IMAP; turn it on for submission on a public network.
+- **No server has a role.** Port 25, 587 and 465 run the same code; they differ only in their transport settings (port, implicit TLS) and in the settings under their own prefix.
+- **A client may relay** if it is logged in with the `write` permission, or its address is in `relayNetworks`. Such a client may send to other domains, and `Date` and `Message-ID` are added when they're missing, before DKIM signing.
+- **A client that may not relay** may send only to the local domains. RCPT refuses nothing for being outside them; the whole message is refused at DATA (or the first BDAT) with `554 5.7.1 Relay access denied: log in to send to other domains` if any recipient is outside. The block list, the HELO name check (`helo.check`) and the reverse DNS check (`rdns.require`) also run at DATA, for these clients only (a message whose local recipients all have an `allow` entry skips them).
+- **requireTls:** with `requireTls`, MAIL is refused (`530 5.7.0`) before STARTTLS, and AUTH is offered only after it, on every server. It is off by default, as for POP3 and IMAP; turn it on for submission on a public network. Implicit TLS is never refused.
+- **The login time limit** (`loginTimeLimit`, default 5 minutes) ends for a connection when it logs in or starts a message with MAIL; a connection that does neither is closed. A server's `loginRequired` setting (parley-net) turns it off.
+- **`maxNonMailCommands`** (default 20; 0 is no limit): a connection that sends more NOOP, RSET or VRFY commands than this since its last MAIL is closed (`421 4.7.0`).
 
 ### Users and logins
 
@@ -311,7 +314,8 @@ There is no fallback from one prefix to another, and no setting is taken from an
 | `parley.mail.smtp.hostname` | (required) | Name in this server's greeting and Received headers |
 | `parley.mail.smtp.queue` | `.smtp-queue` | This server's queue: a directory under the maildrop root |
 | `parley.mail.smtp.relayNetworks` | none | Networks that may relay without AUTH, e.g. `127.0.0.1/32,10.0.0.0/8` |
-| `parley.mail.smtp.requireTls` | false | AUTH (and MAIL on submission ports) only after STARTTLS |
+| `parley.mail.smtp.requireTls` | false | AUTH and MAIL only after STARTTLS |
+| `parley.mail.smtp.maxNonMailCommands` | 20 | NOOP, RSET and VRFY allowed since the last MAIL |
 | `parley.mail.smtp.maxMessageSize` | 52428800 | SIZE limit |
 | `parley.mail.smtp.maxRecipients` | 100 | Recipients per message |
 | `parley.mail.smtp.timeout` | `5m` | Idle session timeout, a duration (RFC 5321 requires at least 5 minutes) |
@@ -329,8 +333,8 @@ There is no fallback from one prefix to another, and no setting is taken from an
 | `parley.mail.smtp.keyStoreName`, `parley.mail.smtp.keyStorePassword`, `parley.mail.smtp.keyStoreType` | none | Key store for STARTTLS and port 465 |
 | `parley.mail.smtp.*` | | Also the limits of parley-core's `AbstractCoreServer` (`maxConnections`, `maxLoginAttempts`, ...) and the user registry (`authenticationProvider`, and its own settings, such as parley-net's `FileUserRegistry`'s `file`; or the suite's `parley.iam.registry`). |
 
-Whether a server is a relay or a submission server comes from how it is made (its provider, or
-`new SmtpServer(port, name, secure, submission)`), never from a setting.
+A server's behavior never depends on its port or on its prefix's name: only on the settings it is given
+(`new SmtpServer(port, name, secure, prefix)` says which prefix it reads).
 
 #### Queue settings
 

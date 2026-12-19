@@ -43,7 +43,7 @@ public class TestRegistryDomains {
 		Files.write(users.toPath(), "root , pw , admin\ndomain: a.test\n".getBytes(StandardCharsets.UTF_8));
 		registry = new FileUserRegistry();
 		registry.initialize(FileSourceFactory.getDefaultFactory().createFileSource(users.getPath()));
-		server = new SmtpServer(0, "t", false, false);
+		server = new SmtpServer(0, "t", false);
 		server.setUserRegistry(registry);
 	}
 

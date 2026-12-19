@@ -45,19 +45,21 @@ import us.bringardner.parley.smtp.queue.QueueHistory;
  * Accepted mail goes into a persistent {@link MailQueue} under the maildrop root
  * (shared with POP3 and IMAP). Mail for the local domains is delivered to the
  * users' INBOXes; other mail is relayed to the domain's MX hosts (or a smart
- * host), but only for authenticated users or trusted networks.
+ * host), but only for clients that may relay: a user logged in with the send permission, or a client in
+ * {@code relayNetworks}.
  * <p>
  * One SmtpServer listens on one port, and is written as if it were the only server: it reads only
- * its own settings, under its prefix ({@value #SMTP_PREFIX}, {@value #SUBMISSION_PREFIX} or
- * {@value #SUBMISSIONS_PREFIX}), from its configuration (the system
- * properties for a server made by code). Whether it is a relay or a submission server comes from how
- * it is made ({@link #SmtpServer(int, String, boolean, boolean)}, {@link #submissionServer(boolean)}).
- * There is no relay with implicit TLS: RFC 8314's implicit TLS is submission's, and the relay is
- * SMTP with STARTTLS.
+ * its own settings, under its prefix (the one it is given; {@value #SMTP_PREFIX}, {@value #SUBMISSION_PREFIX}
+ * and {@value #SUBMISSIONS_PREFIX} are the names {@link #main} uses), from its configuration (the system
+ * properties for a server made by code), and never another server's. There is no role: the port, and
+ * whether TLS is implicit, mean nothing to how it treats a client. Every server accepts mail for the local
+ * domains from any client; mail for other domains only from a client that may relay (checked when
+ * the message content starts, at DATA), and the checks of a client (the block list, {@code helo.check}
+ * and {@code rdns.require}) are made then, for a client that may not relay.
  * <p>
- * Its own settings are about its port: {@code hostname} (required: the greeting and Received
+ * Its own settings are {@code hostname} (required: the greeting and Received
  * headers), {@code requireTls}, {@code relayNetworks}, {@code maxMessageSize}, {@code maxRecipients},
- * {@code timeout}, {@code maxHops}, the checks of incoming mail ({@code dkim.verify},
+ * {@code timeout}, {@code maxHops}, {@code maxNonMailCommands}, the checks of incoming mail ({@code dkim.verify},
  * {@code spf.check}, {@code spf.rejectFail}, {@code dmarc.check}, {@code dmarc.enforce},
  * {@code dmarc.publicSuffixList}, {@code arc.verify}), the checks of the client before any mail
  * ({@code dnsbl.zones}, {@code rdns.require}, {@code helo.check}, {@code pregreet.delay},
@@ -94,13 +96,17 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	/** Where DMARC aggregate report data waits to be sent, under the maildrop root. */
 	public static final String DMARC_REPORT_DIRECTORY = ".dmarc-reports";
 	public static final long DEFAULT_MAX_MESSAGE_SIZE = 50L * 1024 * 1024;
+	/** The most commands that start no mail (NOOP, RSET, VRFY) a connection may send between messages; 0: no limit. */
+	public static final int DEFAULT_MAX_NON_MAIL_COMMANDS = 20;
+	/** How long a connection may take to start mail or log in: 5 minutes, where the framework's default is 2. */
+	public static final int DEFAULT_LOGIN_TIME_LIMIT_MILLIS = 5 * 60 * 1000;
 
 	private volatile String hostname;
-	private volatile boolean submission;
 	private volatile long maxMessageSize = DEFAULT_MAX_MESSAGE_SIZE;
 	private volatile int maxRecipients = 100;
 	private volatile int timeout = 5 * 60 * 1000;
 	private volatile int maxHops = 100;
+	private volatile int maxNonMailCommands = DEFAULT_MAX_NON_MAIL_COMMANDS;
 	/** The most messages (MAIL commands) a logged-in user may send in a minute; 0: no limit. */
 	public static final String PROPERTY_RATE_USER_MESSAGES_PER_MINUTE = "rate.userMessagesPerMinute";
 	/** The most recipients (RCPT commands) a logged-in user may name in a minute; 0: no limit. */
@@ -125,40 +131,24 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	private boolean queueStarted;
 
 	/**
-	 * A relay (port 25's server).
+	 * A server whose settings are under {@value #SMTP_PREFIX}.
 	 *
-	 * @param secure must be false: there is no relay with implicit TLS
-	 *               ({@link #submissionServer(boolean)} makes one with it)
-	 * @throws IllegalArgumentException when secure is true
+	 * @param secure implicit TLS: TLS from the first byte (RFC 8314)
 	 */
 	public SmtpServer(int port, String name, boolean secure) {
-		this(port, name, secure, false);
+		this(port, name, secure, SMTP_PREFIX);
 	}
 
 	/**
-	 * @param secure     implicit TLS, only for a submission server (RFC 8314)
-	 * @param submission a submission server (RFC 6409: AUTH required), reading its settings with
-	 *                   {@value #SUBMISSION_PREFIX} ({@value #SUBMISSIONS_PREFIX} with implicit TLS)
-	 * @throws IllegalArgumentException for a relay with implicit TLS
+	 * @param secure implicit TLS: TLS from the first byte (RFC 8314)
+	 * @param prefix the prefix of this server's settings: its name, as {@value #SMTP_PREFIX},
+	 *               {@value #SUBMISSION_PREFIX} and {@value #SUBMISSIONS_PREFIX} are for the servers {@link #main} runs.
+	 *               It reads no other server's settings.
 	 */
-	public SmtpServer(int port, String name, boolean secure, boolean submission) {
-		super(port, name, prefixOf(secure, submission), secure);
-		this.submission = submission;
+	public SmtpServer(int port, String name, boolean secure, String prefix) {
+		super(port, name, prefix, secure);
 		initMe();
 	}
-
-	/** The prefix of a server's settings */
-	static String prefixOf(boolean secure, boolean submission) {
-		if (submission) {
-			return secure ? SUBMISSIONS_PREFIX : SUBMISSION_PREFIX;
-		}
-		if (secure) {
-			throw new IllegalArgumentException(NO_IMPLICIT_TLS_RELAY);
-		}
-		return SMTP_PREFIX;
-	}
-
-	static final String NO_IMPLICIT_TLS_RELAY = "There is no SMTP relay with implicit TLS; implicit TLS is for a submission server (submissionServer(true))";
 
 	@Override
 	protected String getSettingsFileName() {
@@ -179,15 +169,10 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		this(SMTP_PORT, SMTP_NAME, false);
 	}
 
-	/** A submission server (RFC 6409): port 587, or 465 with implicit TLS (RFC 8314). */
-	public static SmtpServer submissionServer(boolean implicitTls) {
-		return new SmtpServer(implicitTls ? SUBMISSIONS_PORT : SUBMISSION_PORT, SMTP_NAME, implicitTls, true);
-	}
-
 	/**
-	 * Run the relay (parley.mail.smtp.port, default 25), submission (parley.mail.submission.port,
-	 * default 587) and submission with implicit TLS (which needs a TLS key store)
-	 * (parley.mail.submissions.port, default 465) in this process until it is stopped, with
+	 * Run three servers, named smtp (parley.mail.smtp.port, default 25), submission
+	 * (parley.mail.submission.port, default 587) and submissions, with implicit TLS (which needs a TLS key store)
+	 * (parley.mail.submissions.port, default 465), in this process until it is stopped, with
 	 * parley-net's ServerMain.run: the settings are parley-smtp.properties in the settings folder (or
 	 * the file parley.mail.smtp.configFile names) and the command line, read as system properties,
 	 * each server under its prefix. Each server's store is the JMX bean
@@ -198,14 +183,14 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			java.util.List<ServerMain.Service> ret = new java.util.ArrayList<>();
 			{
 				int p = SMTP_PORT;
-				ret.add(us.bringardner.parley.mail.server.MailServerMain.service(new SmtpServer(p, SMTP_NAME, false, false), "SMTP server", "smtp"));
+				ret.add(us.bringardner.parley.mail.server.MailServerMain.service(new SmtpServer(p, SMTP_NAME, false, SMTP_PREFIX), "SMTP server", "smtp"));
 			}
 			{
 				int p = SUBMISSION_PORT;
-				ret.add(us.bringardner.parley.mail.server.MailServerMain.service(new SmtpServer(p, SMTP_NAME, false, true), "Submission server", "submission"));
+				ret.add(us.bringardner.parley.mail.server.MailServerMain.service(new SmtpServer(p, SMTP_NAME, false, SUBMISSION_PREFIX), "SMTP server (submission port)", "submission"));
 			}
 			int p = SUBMISSIONS_PORT;
-			ret.add(us.bringardner.parley.mail.server.MailServerMain.service(new SmtpServer(p, SMTP_NAME, true, true), "Submission server (implicit TLS)", "submissions"));
+			ret.add(us.bringardner.parley.mail.server.MailServerMain.service(new SmtpServer(p, SMTP_NAME, true, SUBMISSIONS_PREFIX), "SMTP server (implicit TLS)", "submissions"));
 			return ret;
 		});
 	}
@@ -222,7 +207,6 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			}
 		});
 
-		shareSmtpSettings();
 		readServerSettings();
 
 		if (getUserRegistry() == null) {
@@ -236,23 +220,6 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	private String setting(String name) {
 		String v = getProperty(propertyName(name));
 		return v == null || v.trim().isEmpty() ? null : v.trim();
-	}
-
-	/**
-	 * A setting the SMTP servers share (after this server's prefix, then {@value #SMTP_PREFIX}), or null. A
-	 * submission server's own value wins; without one it takes the relay's.
-	 */
-	private String inheritedSetting(String name) {
-		String v = getInheritedProperty(name);
-		return v == null || v.trim().isEmpty() ? null : v.trim();
-	}
-
-	/** The submission servers fall back to the relay's settings that are shared. */
-	private void shareSmtpSettings() {
-		String prefix = getPropertyPrefix();
-		if (!SMTP_PREFIX.equals(prefix)) {
-			setPropertyPrefixes(prefix, SMTP_PREFIX);
-		}
 	}
 
 	private boolean setting(String name, boolean defaultValue) {
@@ -276,8 +243,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	}
 
 	/**
-	 * Read this server's own settings (about its port), under its prefix: again when the prefix
-	 * changes ({@link #setSubmission(boolean)}).
+	 * Read this server's own settings, under its prefix.
 	 */
 	@Override
 	protected void settingsRead(boolean fromFile) throws IOException {
@@ -289,13 +255,14 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 
 	private void readServerSettings() {
 		setRequireTls(setting("requireTls", false));
-		hostname = inheritedSetting("hostname"); // required: start() says so
+		hostname = setting("hostname"); // required: start() says so
 		maxMessageSize = setting("maxMessageSize", DEFAULT_MAX_MESSAGE_SIZE);
 		maxRecipients = setting("maxRecipients", 100);
 		timeout = us.bringardner.parley.core.util.Durations.toIntMillis(durationSetting("timeout", 5 * 60 * 1000));
 		// the session loop closes a session idle for this long (AbstractCommandProcessor.isIdleTooLong)
 		setMaxIdleConnection(timeout);
 		maxHops = setting("maxHops", 100);
+		maxNonMailCommands = Math.max(0, setting("maxNonMailCommands", DEFAULT_MAX_NON_MAIL_COMMANDS));
 		String networks = setting("relayNetworks");
 		relayNetworks = networks == null ? AddressMatcher.NONE : AddressMatcher.parse(networks);
 		String q = setting(QUEUE);
@@ -461,7 +428,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	 */
 	/** A setting of this server, else the queue's, else null */
 	private String serverOrQueueSetting(java.util.Properties q, String name) {
-		String v = inheritedSetting(name);
+		String v = setting(name);
 		return v != null ? v : queueSetting(q, name);
 	}
 
@@ -512,7 +479,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	}
 
 	void setUpDnsCache(ParleyDnsMxResolver r, java.util.Properties q) {
-		String max = inheritedSetting("dnsCache.maxEntries");
+		String max = setting("dnsCache.maxEntries");
 		if (max == null) {
 			max = queueSetting(q, "dnsCache.maxEntries");
 		}
@@ -528,7 +495,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			r.setCache(null);
 			return;
 		}
-		String share = inheritedSetting("dnsCache.share");
+		String share = setting("dnsCache.share");
 		if (share == null) {
 			share = queueSetting(q, "dnsCache.share");
 		}
@@ -968,7 +935,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		return ownsQueue ? queueHistory : null;
 	}
 
-	/** Share another server's queue (e.g. a submission server with the relay server). */
+	/** Share another server's queue (e.g. another server's queue in the same JVM). */
 	public synchronized void setQueue(MailQueue queue) {
 		this.queue = queue;
 		this.ownsQueue = false;
@@ -1058,38 +1025,6 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		return getDeliveryConfig().isLocalDomain(asciiDomain);
 	}
 
-	public boolean isSubmission() {
-		return submission;
-	}
-
-	/**
-	 * Make this a submission server (RFC 6409: AUTH is required, and Date and Message-ID are added
-	 * if missing), or not. A server made a submission server with this reads its settings again,
-	 * with the {@value #SUBMISSION_PREFIX} prefix ({@value #SUBMISSIONS_PREFIX} with implicit TLS)
-	 * instead of {@value #SMTP_PREFIX}; making it one when it is made
-	 * ({@link #SmtpServer(int, String, boolean, boolean)}) is simpler.
-	 *
-	 * @throws IllegalArgumentException when a submission server with implicit TLS is made a relay:
-	 *                                  there is no relay with implicit TLS
-	 */
-	public void setSubmission(boolean submission) {
-		String prefix = getPropertyPrefix();
-		if (!submission && SUBMISSIONS_PREFIX.equals(prefix)) {
-			throw new IllegalArgumentException(NO_IMPLICIT_TLS_RELAY);
-		}
-		this.submission = submission;
-		String before = prefix;
-		if (submission && SMTP_PREFIX.equals(prefix)) {
-			setPropertyPrefix(SUBMISSION_PREFIX);
-		} else if (!submission && SUBMISSION_PREFIX.equals(prefix)) {
-			setPropertyPrefix(SMTP_PREFIX);
-		}
-		if (!getPropertyPrefix().equals(before)) {
-			shareSmtpSettings();
-			readServerSettings(); // the new prefix's own settings
-		}
-	}
-
 	public long getMaxMessageSize() {
 		return maxMessageSize;
 	}
@@ -1117,14 +1052,22 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	}
 
 	/**
-	 * Only submission needs a login: mail for local users arrives without one, so the
-	 * loginTimeLimit applies only to a submission server.
+	 * The login time limit is 5 minutes unless it is set. It applies to a connection until it logs in or starts mail
+	 * (MAIL, see {@link us.bringardner.parley.smtp.server.commands.Mail}): a server delivering mail has no login.
 	 */
 	@Override
-	protected boolean isLoginRequired() {
-		return isSubmission();
+	protected int getDefaultLoginTimeLimit() {
+		return DEFAULT_LOGIN_TIME_LIMIT_MILLIS;
 	}
 
+	public int getMaxNonMailCommands() {
+		return maxNonMailCommands;
+	}
+
+	/** Close a connection that sends more than this many commands that start no mail (NOOP, RSET, VRFY) since its last MAIL; 0: no limit. */
+	public void setMaxNonMailCommands(int max) {
+		this.maxNonMailCommands = Math.max(0, max);
+	}
 
 	public int getMaxHops() {
 		return maxHops;

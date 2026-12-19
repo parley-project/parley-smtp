@@ -2,6 +2,17 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-19: no roles in the existing SmtpServer)
+
+- **`SmtpServer` has no relay or submission role.** The ports differ only by transport settings (port, implicit TLS) and by the prefix a server reads its settings from. Removed: `submissionServer(boolean)`, `isSubmission()`, `setSubmission(boolean)`, the constructor `SmtpServer(int, String, boolean, boolean)` (use `SmtpServer(int, String, boolean, String prefix)`), the `isLoginRequired()` override, and the fallback to another prefix for a setting (`shareSmtpSettings`, `inheritedSetting`): **each server reads only its own prefix**, so `hostname` and the like must be set under every prefix that runs.
+- **"May relay"** is a login with the `write` permission or an address in `relayNetworks`. A client that may relay may send to other domains and gets `Date` and `Message-ID` added when missing. A client that may not relay is refused whole at DATA (and the first BDAT) with `554 5.7.1 Relay access denied: log in to send to other domains` if any recipient is outside the local domains; RCPT no longer refuses for that. The block list, the HELO name check and the reverse DNS check moved from connect, EHLO and MAIL to DATA for these clients (`451` for a temporary refusal).
+- **`requireTls`** now refuses MAIL before STARTTLS on every server. MAIL no longer requires a login. Implicit TLS is never refused.
+- **The login time limit** (default 5 minutes, `getDefaultLoginTimeLimit()`) ends for one connection when MAIL starts (`BlockingServer.endLoginTimeLimit`, parley-net), as well as at login.
+
+### Added (2026-12-19: maxNonMailCommands)
+
+- `maxNonMailCommands` (default 20, `0` is no limit; `setMaxNonMailCommands`): more NOOP, RSET or VRFY than this since the last MAIL gets `421 4.7.0` and the connection is closed.
+
 ### Added (2026-12-12: a cache for the JDK resolver's MX answers)
 
 - **`DnsMxResolver` (the JDK's DNS provider, the default resolver) keeps the MX answers it gets**, so a domain asked again is not looked up again: it opened a new JNDI context for every lookup. The JDK gives no record lifetimes, so a domain's MX records are kept for `mxCache.expireAfter` (default 5 minutes) and a domain that doesn't exist, or has neither MX nor address, for the shorter `mxCache.notFoundExpireAfter` (1 minute); a timeout or server failure is never kept, and the order among equal preferences is still chosen at random for each message. Uses `ExpiringCache` from parley-core.

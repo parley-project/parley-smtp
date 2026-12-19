@@ -43,6 +43,10 @@ public class Bdat extends BaseCommand {
 			p.error(BAD_SEQUENCE, "5.5.1", t == null ? "Need MAIL command" : "No valid recipients");
 			return;
 		}
+		if (p.clientRefused(t)) {
+			p.getInput().readFully(size, null);
+			return;
+		}
 		p.receiveChunk(t, size, last);
 	}
 }

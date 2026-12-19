@@ -35,14 +35,12 @@ public class Mail extends BaseCommand {
 			return;
 		}
 		SmtpServer s = p.getSmtpServer();
-		if (s.isSubmission() && s.isRequireTls() && !p.isTls()) {
+		if (s.isRequireTls() && !p.isTls()) {
 			p.error(AUTH_REQUIRED, "5.7.0", "Must issue a STARTTLS command first");
 			return;
 		}
-		if (s.isSubmission() && !p.isAuthenticated()) {
-			p.error(AUTH_REQUIRED, "5.7.0", "Authentication required");
-			return;
-		}
+		// the connection has started mail: it is not closed for not having logged in
+		s.endLoginTimeLimit(p);
 		if (p.isAuthenticated()) {
 			// logged in: sending needs the send permission; a missing one is said, and logged
 			AuthorizationResult send = p.checkSend();

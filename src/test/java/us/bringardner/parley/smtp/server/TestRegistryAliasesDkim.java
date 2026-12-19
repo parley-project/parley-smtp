@@ -67,7 +67,7 @@ public class TestRegistryAliasesDkim {
 		Files.write(users.toPath(), text.getBytes(StandardCharsets.UTF_8));
 		registry = new FileUserRegistry();
 		registry.initialize(FileSourceFactory.getDefaultFactory().createFileSource(users.getPath()));
-		server = new SmtpServer(0, "t", false, false);
+		server = new SmtpServer(0, "t", false);
 		server.setUserRegistry(registry);
 	}
 

@@ -135,10 +135,9 @@ public class Rcpt extends BaseCommand {
 			if (p.recipientRefused()) {
 				return;
 			}
-			if (!p.mayRelay()) {
-				p.error(MAILBOX_UNAVAILABLE, "5.7.1", "<" + a + ">: Relay access denied");
-				return;
-			}
+			// accepted here whoever the client is: only a client that may relay can send to it, and that is
+			// decided when the content starts, where all the recipients are known (SmtpRequestProcessor.clientRefused)
+			t.outsideRecipients++;
 		}
 		QueuedRecipient q = new QueuedRecipient(a, orcpt, notify);
 		q.setJunk(junk);

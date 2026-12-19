@@ -75,45 +75,38 @@ public class TestSharedHostname {
 	}
 
 	@Test
-	public void submissionServersTakeTheRelaysHostname() {
+	public void eachServerReadsItsOwnHostname() {
 		System.setProperty("parley.mail.smtp.hostname", "mx2.example.test");
-		assertEquals("mx2.example.test", new SmtpServer(0, "t", false, false).getHostname());
-		assertEquals("mx2.example.test", new SmtpServer(0, "t", false, true).getHostname());
-		assertEquals("mx2.example.test", new SmtpServer(0, "t", true, true).getHostname());
-	}
-
-	@Test
-	public void aSubmissionServersOwnHostnameWins() {
-		System.setProperty("parley.mail.smtp.hostname", "mx2.example.test");
-		System.setProperty("parley.mail.submissions.hostname", "sub.example.test");
-		assertEquals("mx2.example.test", new SmtpServer(0, "t", false, false).getHostname());
-		assertEquals("mx2.example.test", new SmtpServer(0, "t", false, true).getHostname());
-		assertEquals("sub.example.test", new SmtpServer(0, "t", true, true).getHostname());
-	}
-
-	@Test
-	public void theRelayNeverTakesASubmissionHostname() {
 		System.setProperty("parley.mail.submission.hostname", "sub.example.test");
-		assertNull(new SmtpServer(0, "t", false, false).getHostname());
+		System.setProperty("parley.mail.submissions.hostname", "subs.example.test");
+		assertEquals("mx2.example.test", new SmtpServer(0, "t", false).getHostname());
+		assertEquals("sub.example.test", new SmtpServer(0, "t", false, SmtpServer.SUBMISSION_PREFIX).getHostname());
+		assertEquals("subs.example.test", new SmtpServer(0, "t", true, SmtpServer.SUBMISSIONS_PREFIX).getHostname());
 	}
 
 	@Test
-	public void switchingARelayToSubmissionKeepsTheSharedHostname() {
+	public void aServerNeverTakesAnotherServersHostname() {
 		System.setProperty("parley.mail.smtp.hostname", "mx2.example.test");
-		SmtpServer s = new SmtpServer(0, "t", false, false);
-		s.setSubmission(true);
-		assertEquals("mx2.example.test", s.getHostname());
+		assertNull(new SmtpServer(0, "t", false, SmtpServer.SUBMISSION_PREFIX).getHostname());
+		assertNull(new SmtpServer(0, "t", true, SmtpServer.SUBMISSIONS_PREFIX).getHostname());
+		System.clearProperty("parley.mail.smtp.hostname");
 		System.setProperty("parley.mail.submission.hostname", "sub.example.test");
-		s.setSubmission(false);
-		s.setSubmission(true);
-		assertEquals("sub.example.test", s.getHostname());
+		assertNull(new SmtpServer(0, "t", false).getHostname());
+	}
+
+	@Test
+	public void aServerReadsTheSettingsOfThePrefixItIsGiven() {
+		System.setProperty("parley.mail.submissions.hostname", "subs.example.test");
+		assertEquals("subs.example.test", new SmtpServer(0, "t", false, SmtpServer.SUBMISSIONS_PREFIX).getHostname());
+		assertEquals("subs.example.test", new SmtpServer(0, "t", true, SmtpServer.SUBMISSIONS_PREFIX).getHostname());
+		assertNull(new SmtpServer(0, "t", true).getHostname(), "the same port and TLS, another prefix, another server");
 	}
 
 	@Test
 	public void theQueuesHostnameIsNotRead() throws Exception {
 		// MailStoreSetup gave the queue "mx.localhost"
 		System.setProperty("parley.mail.smtp.hostname", "mx2.example.test");
-		SmtpServer s = new SmtpServer(0, "t", false, false);
+		SmtpServer s = new SmtpServer(0, "t", false);
 		assertEquals("mx2.example.test", s.getQueue().getConfig().getHostname());
 	}
 
@@ -123,14 +116,14 @@ public class TestSharedHostname {
 		java.util.Properties q = new java.util.Properties();
 		us.bringardner.parley.smtp.queue.MailQueue.writeSettings(mail.getChild(SmtpServer.QUEUE_DIRECTORY), q);
 		System.setProperty("parley.mail.smtp.hostname", "mx2.example.test");
-		SmtpServer s = new SmtpServer(0, "t", false, false);
+		SmtpServer s = new SmtpServer(0, "t", false);
 		assertEquals("mx2.example.test", s.getQueue().getConfig().getHostname());
 	}
 
 	@Test
 	public void setHostnameChangesWhatTheQueueSays() {
 		System.setProperty("parley.mail.smtp.hostname", "mx2.example.test");
-		SmtpServer s = new SmtpServer(0, "t", false, false);
+		SmtpServer s = new SmtpServer(0, "t", false);
 		s.setHostname("other.example.test");
 		assertEquals("other.example.test", s.getQueue().getConfig().getHostname());
 	}

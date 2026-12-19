@@ -89,6 +89,10 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 		public int allowedRecipients;
 		/** ... and how many have an allow entry for the client's address, which also overrides a failed DMARC check. */
 		public int addressAllowedRecipients;
+		/** The recipients in other domains: only a client that may relay is accepted with one (checked when the content starts). */
+		public int outsideRecipients;
+		/** The checks of the client were made, at DATA or the first BDAT. */
+		boolean clientChecked;
 	}
 
 	private transient SmtpInput in;
@@ -102,6 +106,8 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 	private boolean counted;
 	private boolean reverseDnsChecked;
 	private ConnectionChecks.Refusal reverseDnsRefusal;
+	/** The commands that start no mail (NOOP, RSET, VRFY) since the last MAIL */
+	private int nonMailCommands;
 
 	public SmtpRequestProcessor() {
 		super();
@@ -224,6 +230,14 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 			return;
 		}
 		recordCommandUsed(command.getName());
+		if (verb.equals("MAIL")) {
+			nonMailCommands = 0;
+		} else if ((verb.equals("NOOP") || verb.equals("RSET") || verb.equals("VRFY"))
+				&& getSmtpServer().getMaxNonMailCommands() > 0 && ++nonMailCommands > getSmtpServer().getMaxNonMailCommands()) {
+			reply(SERVICE_NOT_AVAILABLE, "4.7.0", "Too many commands that send no mail; closing the connection");
+			closing = true;
+			return;
+		}
 		try {
 			((SmtpCommand) command).execute(this, args);
 		} catch (ConnectionLostException e) {
@@ -248,9 +262,9 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 	}
 
 	/**
-	 * The checks made when a client connects: the limits per address, the block lists and the pregreet
-	 * wait. Skipped for clients that may relay; the block lists and pregreet are also skipped on a
-	 * submission port (its clients are users at home, who are often on a list).
+	 * The checks made when a client connects: the limits per address and the pregreet wait (a setting; off
+	 * unless {@code pregreet.delay} is set, and not made when TLS is already on). Skipped for clients that may relay.
+	 * The block lists are checked when the message content starts ({@link #clientRefused}).
 	 *
 	 * @return false if the client was refused (the reply is sent and the session ends)
 	 */
@@ -263,11 +277,8 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 		InetAddress ip = getClientAddress();
 		counted = true;
 		ConnectionChecks.Refusal r = cc.enter(ip);
-		if (r == null && !server.isSubmission()) {
-			r = cc.checkBlockList(ip, dns());
-			if (r == null && cc.getPregreetMillis() > 0 && !isTls()) {
-				r = waitForGreeting(cc);
-			}
+		if (r == null && cc.getPregreetMillis() > 0 && !isTls()) {
+			r = waitForGreeting(cc);
 		}
 		return !refuse(r, true);
 	}
@@ -324,9 +335,8 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 	}
 
 	/**
-	 * Checks at MAIL: the rate of messages of a logged-in user, or from the address of any other client
-	 * and, on a relay port, the reverse DNS of the client (asked once per session). Skipped for clients
-	 * that may relay and aren't logged in.
+	 * Checks at MAIL: the rate of messages of a logged-in user, or from the address of any other client.
+	 * Skipped for clients that may relay and aren't logged in.
 	 *
 	 * @return true if the client was refused (the reply is sent)
 	 */
@@ -339,19 +349,7 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 			return false;
 		}
 		ConnectionChecks cc = getSmtpServer().getConnectionChecks();
-		ConnectionChecks.Refusal r = cc.checkMessageRate(getClientAddress());
-		if (r == null && !getSmtpServer().isSubmission()) {
-			if (!reverseDnsChecked) {
-				reverseDnsChecked = true;
-				try {
-					reverseDnsRefusal = cc.checkReverseDns(getClientAddress(), dns());
-				} catch (RuntimeException e) {
-					logError("Reverse DNS check of " + getClientAddress().getHostAddress() + " failed", e);
-				}
-			}
-			r = reverseDnsRefusal;
-		}
-		return refuse(r, false);
+		return refuse(cc.checkMessageRate(getClientAddress()), false);
 	}
 
 	/**
@@ -404,15 +402,71 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 		}
 	}
 
-	/** Check at HELO/EHLO: the name the client gives. Skipped for clients that may relay and on a submission port. */
-	public boolean heloRefused(String name) throws IOException {
-		SmtpServer server = getSmtpServer();
-		if (mayRelay() || server.isSubmission()) {
+	/**
+	 * The checks of the client, made when the content of a message is about to start (DATA, or the first BDAT), because
+	 * only then are all of its recipients known. A client that may relay (a login with the send permission, or an address in
+	 * {@code relayNetworks}) is not checked. For any other client:
+	 * <ol>
+	 * <li>the message is refused as a whole when any recipient is outside the local domains (554 5.7.1): only a client
+	 * that may relay sends to other domains;</li>
+	 * <li>unless every local recipient has an allow entry for the message ({@link AccessList}), the block lists, the name the client gave
+	 * at HELO or EHLO ({@code helo.check}) and the reverse DNS of its address ({@code rdns.require}) are checked.</li>
+	 * </ol>
+	 * A refusal is a 554 reply (451 for a refusal that is only for now) and ends the transaction.
+	 *
+	 * @return true if the client was refused (the reply is sent and the transaction is gone)
+	 */
+	public boolean clientRefused(Transaction t) throws IOException {
+		if (t.clientChecked) {
 			return false;
 		}
-		List<String> own = new ArrayList<>(server.getDeliveryConfig().getLocalDomains());
-		own.add(server.getHostname());
-		return refuse(server.getConnectionChecks().checkHelo(name, own), false);
+		t.clientChecked = true;
+		if (mayRelay()) {
+			return false;
+		}
+		if (t.outsideRecipients > 0) {
+			abortTransaction();
+			error(TRANSACTION_FAILED, "5.7.1", "Relay access denied: log in to send to other domains");
+			return true;
+		}
+		if (t.localRecipients > 0 && t.allowedRecipients == t.localRecipients) {
+			return false;
+		}
+		SmtpServer server = getSmtpServer();
+		ConnectionChecks cc = server.getConnectionChecks();
+		ConnectionChecks.Refusal r = cc.checkBlockList(getClientAddress(), dns());
+		if (r == null && helo != null) {
+			List<String> own = new ArrayList<>(server.getDeliveryConfig().getLocalDomains());
+			own.add(server.getHostname());
+			r = cc.checkHelo(helo, own);
+		}
+		if (r == null) {
+			if (!reverseDnsChecked) {
+				reverseDnsChecked = true;
+				try {
+					reverseDnsRefusal = cc.checkReverseDns(getClientAddress(), dns());
+				} catch (RuntimeException e) {
+					logError("Reverse DNS check of " + getClientAddress().getHostAddress() + " failed", e);
+				}
+			}
+			r = reverseDnsRefusal;
+		}
+		return refuseContent(r);
+	}
+
+	/** As {@link #refuse(ConnectionChecks.Refusal, boolean)} for the start of a message: the reply is for DATA or BDAT (RFC 5321 section 4.3.2) and ends the transaction. */
+	private boolean refuseContent(ConnectionChecks.Refusal r) throws IOException {
+		if (r == null) {
+			return false;
+		}
+		ConnectionChecks cc = getSmtpServer().getConnectionChecks();
+		logInfo((cc.isLogOnly() ? "Would refuse " : "Refused ") + getClientAddress().getHostAddress() + " (" + r + ")");
+		if (cc.isLogOnly()) {
+			return false;
+		}
+		abortTransaction();
+		error(r.code >= 500 ? TRANSACTION_FAILED : LOCAL_ERROR, r.enhanced, r.text);
+		return true;
 	}
 
 	/** Reply with an error, closing the connection after too many. */
@@ -911,7 +965,7 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 		}
 	}
 
-	/** Check the headers, add submission headers, queue the message and reply 250. */
+	/** Check the headers, add the Date and Message-ID a client that may relay left out, queue the message and reply 250. */
 	private void finish(Transaction t) throws IOException {
 		HeaderScan scan = HeaderScan.of(t.incoming);
 		if (scan.received > getSmtpServer().getMaxHops()) {
@@ -919,8 +973,8 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 			reply(TRANSACTION_FAILED, "5.4.6", "Too many hops; a mail loop?");
 			return;
 		}
-		if (getSmtpServer().isSubmission() && (!scan.date || !scan.messageId)) {
-			// RFC 6409 section 8.2 and 8.3
+		if (mayRelay() && (!scan.date || !scan.messageId)) {
+			// a client that may relay is a user's mail program: RFC 6409 section 8.2 and 8.3
 			StringBuilder add = new StringBuilder();
 			if (!scan.date) {
 				add.append("Date: ").append(new Rfc2822Date()).append("\r\n");

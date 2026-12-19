@@ -682,10 +682,10 @@ public class TestSpam {
 			assertTrue(smtp.getSpam().isEnabled());
 			assertEquals("spamassassin", smtp.getSpam().getProvider());
 			// the submission server has its own prefix, and spam isn't checked there unless it is set there
-			SmtpServer sub = SmtpServer.submissionServer(false);
+			SmtpServer sub = new SmtpServer(SmtpServer.SUBMISSION_PORT, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX);
 			assertTrue(sub.getSpam().isEnabled(), "its own prefix was set in this test");
 			System.clearProperty(keys[4]);
-			assertFalse(SmtpServer.submissionServer(false).getSpam().isEnabled(), "not set: not checked");
+			assertFalse(new SmtpServer(SmtpServer.SUBMISSION_PORT, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX).getSpam().isEnabled(), "not set: not checked");
 			// wrong settings keep the earlier ones and the server still starts
 			System.setProperty(keys[1], "nosuchprovider");
 			assertEquals("none", new SmtpServer(0, SmtpServer.SMTP_NAME, false).getSpam().getProvider());

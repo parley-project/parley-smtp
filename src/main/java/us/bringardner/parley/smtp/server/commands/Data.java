@@ -40,6 +40,9 @@ public class Data extends BaseCommand {
 			p.error(BAD_SEQUENCE, "5.5.1", "BODY=BINARYMIME requires BDAT");
 			return;
 		}
+		if (p.clientRefused(t)) {
+			return;
+		}
 		p.reply(START_MAIL_INPUT, null, "End data with <CR><LF>.<CR><LF>");
 		p.flush();
 		p.receiveData(t);

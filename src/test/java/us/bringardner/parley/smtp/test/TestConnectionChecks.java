@@ -203,15 +203,29 @@ public class TestConnectionChecks {
 		}, 10000, "a connection after the first ended");
 	}
 
+	/** The HELO name is checked at DATA, and only for a client that may not relay (it is stored at EHLO). */
 	@Test
 	public void heloNames() throws Exception {
 		b.getConnectionChecks().setCheckHelo(true);
+		String[][] names = {{"localhost", "not fully qualified"}, {"mx.b.test", "our own name"}, {"B.TEST", "our own domain"}};
+		for (String[] n : names) {
+			try (TestSmtpServer.Client c = new TestSmtpServer.Client(b.getLocalPort())) {
+				c.ok("EHLO " + n[0], "250"); // EHLO itself refuses nothing
+				c.ok("MAIL FROM:<a@client.example>", "250");
+				c.ok("RCPT TO:<team1@b.test>", "250");
+				String reply = c.cmd("DATA");
+				assertTrue(reply.startsWith("554 5.7.1 "), n[1] + ": " + reply);
+				// the transaction is over, but the session goes on
+				assertTrue(c.cmd("NOOP").startsWith("250"));
+			}
+		}
 		try (TestSmtpServer.Client c = new TestSmtpServer.Client(b.getLocalPort())) {
-			assertTrue(c.cmd("EHLO localhost").startsWith("550 5.7.1 "), "not fully qualified");
-			assertTrue(c.cmd("EHLO mx.b.test").startsWith("550 5.7.1 "), "our own name");
-			assertTrue(c.cmd("HELO B.TEST").startsWith("550 5.7.1 "), "our own domain");
 			c.ok("EHLO client.example", "250");
 			c.ok("MAIL FROM:<a@client.example>", "250");
+			c.ok("RCPT TO:<team1@b.test>", "250");
+			c.ok("DATA", "354");
+			c.send(".");
+			assertTrue(c.reply().startsWith("250"));
 		}
 		try (TestSmtpServer.Client c = new TestSmtpServer.Client(b.getLocalPort())) {
 			c.ok("EHLO [192.0.2.7]", "250"); // an address literal

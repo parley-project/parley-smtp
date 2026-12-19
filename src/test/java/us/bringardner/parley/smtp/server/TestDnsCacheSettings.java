@@ -58,7 +58,7 @@ public class TestDnsCacheSettings {
 	@Test
 	public void testEachServerHasItsOwnCacheUnlessToldOtherwise() {
 		SmtpServer smtp = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
-		SmtpServer submission = SmtpServer.submissionServer(false);
+		SmtpServer submission = new SmtpServer(SmtpServer.SUBMISSION_PORT, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX);
 		Cache a = cacheOf(smtp, new Properties());
 		Cache b = cacheOf(submission, new Properties());
 		assertNotNull(a);
@@ -72,22 +72,24 @@ public class TestDnsCacheSettings {
 		System.setProperty("parley.mail.smtp.dnsCache.maxEntries", "0");
 		System.setProperty("parley.mail.submission.dnsCache.maxEntries", "50");
 		SmtpServer smtp = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
-		SmtpServer submission = SmtpServer.submissionServer(false);
-		SmtpServer submissions = SmtpServer.submissionServer(true);
+		SmtpServer submission = new SmtpServer(SmtpServer.SUBMISSION_PORT, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX);
+		SmtpServer submissions = new SmtpServer(SmtpServer.SUBMISSIONS_PORT, SmtpServer.SMTP_NAME, true, SmtpServer.SUBMISSIONS_PREFIX);
 		assertNull(cacheOf(smtp, new Properties()), "0 is no cache");
 		assertEquals(50, cacheOf(submission, new Properties()).getMaxEntries(), "its own setting");
-		// the secure submission server has none of its own: it takes the relay's
-		assertNull(cacheOf(submissions, new Properties()));
+		// a server reads only its own prefix: the secure submission server has no setting, so the default
+		assertEquals(Cache.getDefaultMaxEntries(), cacheOf(submissions, new Properties()).getMaxEntries());
 	}
 
 	@Test
 	public void testServersThatNameTheSameShareShareOneCache() {
 		System.setProperty("parley.mail.smtp.dnsCache.share", "mail");
+		System.setProperty("parley.mail.submission.dnsCache.share", "mail");
+		System.setProperty("parley.mail.submissions.dnsCache.share", "mail");
 		SmtpServer smtp = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
-		SmtpServer submission = SmtpServer.submissionServer(false);
-		SmtpServer submissions = SmtpServer.submissionServer(true);
+		SmtpServer submission = new SmtpServer(SmtpServer.SUBMISSION_PORT, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX);
+		SmtpServer submissions = new SmtpServer(SmtpServer.SUBMISSIONS_PORT, SmtpServer.SMTP_NAME, true, SmtpServer.SUBMISSIONS_PREFIX);
 		Cache a = cacheOf(smtp, new Properties());
-		assertSame(a, cacheOf(submission, new Properties()), "the submission servers take the relay's setting");
+		assertSame(a, cacheOf(submission, new Properties()), "the servers that name the same share");
 		assertSame(a, cacheOf(submissions, new Properties()));
 
 		// a server that names another share has another cache
@@ -111,7 +113,7 @@ public class TestDnsCacheSettings {
 		queue.setProperty("dnsCache.maxEntries", "30");
 		queue.setProperty("dnsCache.share", "q");
 		Cache a = cacheOf(smtp, queue);
-		assertSame(a, cacheOf(SmtpServer.submissionServer(false), queue));
+		assertSame(a, cacheOf(new SmtpServer(SmtpServer.SUBMISSION_PORT, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX), queue));
 	}
 
 	@Test
@@ -131,7 +133,7 @@ public class TestDnsCacheSettings {
 	@Test
 	public void testTheMxCacheIsOnByDefaultAndPrivate() {
 		DnsMxResolver a = mxCacheOf(new SmtpServer(0, SmtpServer.SMTP_NAME, false), new Properties());
-		DnsMxResolver b = mxCacheOf(SmtpServer.submissionServer(false), new Properties());
+		DnsMxResolver b = mxCacheOf(new SmtpServer(SmtpServer.SUBMISSION_PORT, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX), new Properties());
 		assertEquals(0, a.cacheSize(), "a cache, empty");
 		assertEquals(0, b.cacheSize());
 		assertFalse(a.sharesCacheWith(b), "private by default");
@@ -146,8 +148,8 @@ public class TestDnsCacheSettings {
 		// (the secure submission server takes the relay's 0 unless it has its own size)
 		System.setProperty("parley.mail.submissions.mxCache.maxEntries", "50");
 		DnsMxResolver smtp = mxCacheOf(new SmtpServer(0, SmtpServer.SMTP_NAME, false), new Properties());
-		DnsMxResolver submission = mxCacheOf(SmtpServer.submissionServer(false), new Properties());
-		DnsMxResolver submissions = mxCacheOf(SmtpServer.submissionServer(true), new Properties());
+		DnsMxResolver submission = mxCacheOf(new SmtpServer(SmtpServer.SUBMISSION_PORT, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX), new Properties());
+		DnsMxResolver submissions = mxCacheOf(new SmtpServer(SmtpServer.SUBMISSIONS_PORT, SmtpServer.SMTP_NAME, true, SmtpServer.SUBMISSIONS_PREFIX), new Properties());
 		assertEquals(-1, smtp.cacheSize(), "0 is no cache");
 		assertEquals(0, submission.cacheSize());
 		assertTrue(submission.sharesCacheWith(submissions), "the same share");

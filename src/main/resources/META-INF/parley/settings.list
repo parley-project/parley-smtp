@@ -14,6 +14,7 @@ parley.mail.{smtp,submission,submissions}.queue
 parley.mail.{smtp,submission,submissions}.timeout
 parley.mail.{smtp,submission,submissions}.maxHops
 parley.mail.{smtp,submission,submissions}.maxMessageSize
+parley.mail.{smtp,submission,submissions}.maxNonMailCommands
 parley.mail.{smtp,submission,submissions}.maxRecipients
 parley.mail.{smtp,submission,submissions}.relayNetworks
 parley.mail.{smtp,submission,submissions}.requireTls
