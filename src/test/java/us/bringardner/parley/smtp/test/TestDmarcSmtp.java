@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.FileSourceFactory;
 import us.bringardner.parley.net.server.FileUserRegistry;
-import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.mail.store.MailStore;
 import us.bringardner.parley.mail.store.Mailbox;
 import us.bringardner.parley.mail.store.MailboxRegistry;
@@ -44,7 +44,7 @@ public class TestDmarcSmtp {
 	@BeforeAll
 	public static void start() throws Exception {
 		System.setProperty("parley.mail.smtp." + FileUserRegistry.PROPERTY_FILE, ACL_FILE);
-		System.setProperty("parley.mail.smtp." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getName());
+		System.setProperty("parley.mail.smtp." + Server.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getName());
 		FileSourceFactory f = FileSourceFactory.getDefaultFactory();
 		rootA = f.createTempDirectory("dmarcA");
 		rootB = f.createTempDirectory("dmarcB");

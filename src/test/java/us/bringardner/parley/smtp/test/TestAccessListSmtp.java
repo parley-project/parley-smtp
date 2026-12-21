@@ -20,7 +20,7 @@ import us.bringardner.parley.mail.store.MailStore;
 import us.bringardner.parley.mail.store.Mailbox;
 import us.bringardner.parley.mail.store.MessageInfo;
 import us.bringardner.parley.mail.store.MailboxRegistry;
-import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.net.server.FileUserRegistry;
 import us.bringardner.parley.smtp.server.SmtpServer;
 
@@ -44,9 +44,9 @@ public class TestAccessListSmtp {
 				+ "domain: b.test , accessList=deny d.test;deny e.test;junk a@f.test\n";
 		Files.write(users.toPath(), text.getBytes(StandardCharsets.UTF_8));
 		savedFile = System.getProperty("parley.mail.smtp." + FileUserRegistry.PROPERTY_FILE);
-		savedProvider = System.getProperty("parley.mail.smtp." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY);
+		savedProvider = System.getProperty("parley.mail.smtp." + Server.AUTHENTICATION_PROVIDER_PROPERTY);
 		System.setProperty("parley.mail.smtp." + FileUserRegistry.PROPERTY_FILE, users.getPath());
-		System.setProperty("parley.mail.smtp." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getName());
+		System.setProperty("parley.mail.smtp." + Server.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getName());
 		root = FileSourceFactory.getDefaultFactory().createTempDirectory("alB");
 		b = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
 		b.setMaildropRoot(root);
@@ -63,7 +63,7 @@ public class TestAccessListSmtp {
 		deleteAll(root);
 		users.delete();
 		restore(FileUserRegistry.PROPERTY_FILE, savedFile);
-		restore(BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, savedProvider);
+		restore(Server.AUTHENTICATION_PROVIDER_PROPERTY, savedProvider);
 	}
 
 	private static void restore(String name, String value) {
