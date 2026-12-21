@@ -1091,6 +1091,7 @@ public class TestSmtpServer {
 			assertNull(sub.line(), "a connection that neither logs in nor starts mail is closed after the limit");
 			assertEquals("421 4.4.2 mx.a.test Error: no login in time", idle.line());
 			assertNull(idle.line());
+			String tmp = mx.cmd("NOOP");
 			assertTrue(mx.cmd("NOOP").startsWith("250"), "starting mail ended the limit");
 		} finally {
 			submission.setLoginTimeLimit(0);
@@ -1196,6 +1197,7 @@ public class TestSmtpServer {
 
 	/** A session that gives the errors it logs to a RecordingLogger (and logs nothing else). */
 	private static class RecordingProcessor extends SmtpRequestProcessor {
+		private static final long serialVersionUID = 1L;
 		private final RecordingLogger log;
 
 		RecordingProcessor(RecordingLogger log) {

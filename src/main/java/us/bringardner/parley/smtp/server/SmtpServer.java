@@ -1,40 +1,38 @@
 package us.bringardner.parley.smtp.server;
 
-import us.bringardner.parley.iam.UserRegistry;
-import us.bringardner.parley.net.server.ServerMain;
-import us.bringardner.parley.mail.server.AbstractMailServer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
-import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-
 import us.bringardner.parley.core.util.AddressMatcher;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.FileSourceFactory;
+import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.mail.Message;
+import us.bringardner.parley.mail.server.AbstractMailServer;
 import us.bringardner.parley.net.IProcessor;
 import us.bringardner.parley.net.IProcessorFactory;
+import us.bringardner.parley.net.server.ServerMain;
 import us.bringardner.parley.smtp.MailAddress;
 import us.bringardner.parley.smtp.SMTP;
+import us.bringardner.parley.smtp.abuse.ConnectionChecks;
+import us.bringardner.parley.smtp.dkim.Arc;
 import us.bringardner.parley.smtp.dkim.Dkim;
 import us.bringardner.parley.smtp.dkim.DkimSigner;
-import us.bringardner.parley.smtp.dkim.Arc;
 import us.bringardner.parley.smtp.dmarc.Dmarc;
 import us.bringardner.parley.smtp.dmarc.DmarcReporter;
 import us.bringardner.parley.smtp.dmarc.PublicSuffixList;
-import us.bringardner.parley.smtp.abuse.ConnectionChecks;
-import us.bringardner.parley.smtp.spf.Spf;
-import us.bringardner.parley.smtp.queue.DnsMxResolver;
-import us.bringardner.parley.smtp.queue.ParleyDnsMxResolver;
 import us.bringardner.parley.smtp.queue.DeliveryConfig;
+import us.bringardner.parley.smtp.queue.DnsMxResolver;
 import us.bringardner.parley.smtp.queue.MailQueue;
+import us.bringardner.parley.smtp.queue.ParleyDnsMxResolver;
 import us.bringardner.parley.smtp.queue.QueueEntry;
 import us.bringardner.parley.smtp.queue.QueueHistory;
+import us.bringardner.parley.smtp.spf.Spf;
 
 /**
  * An SMTP server (RFC 5321, following draft-ietf-emailcore-rfc5321bis) and mail

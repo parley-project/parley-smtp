@@ -10,15 +10,12 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import us.bringardner.parley.files.FileSourceFactory;
 import us.bringardner.parley.net.server.KnownSettings;
-import us.bringardner.parley.net.server.ServerMain;
 
 /**
  * To-Do 2.16: parley-smtp's list of settings (META-INF/parley/settings.list) has every name its code
@@ -37,6 +34,7 @@ public class TestKnownSettings {
 	}
 
 
+	@SuppressWarnings("unused")
 	private static void session(int port, boolean send) throws Exception {
 		try (Socket s = new Socket("127.0.0.1", port)) {
 			BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII));
@@ -64,6 +62,7 @@ public class TestKnownSettings {
 		return line;
 	}
 
+	@SuppressWarnings("unused")
 	private static int freePort() throws Exception {
 		try (ServerSocket s = new ServerSocket(0)) {
 			return s.getLocalPort();

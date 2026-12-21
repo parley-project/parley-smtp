@@ -1,13 +1,13 @@
 package us.bringardner.parley.smtp.server.commands;
 
-import us.bringardner.parley.iam.AuthorizationResult;
-import us.bringardner.parley.smtp.server.SmtpCommand;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.Map;
 
+import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.smtp.MailPath;
 import us.bringardner.parley.smtp.queue.QueueEntry;
+import us.bringardner.parley.smtp.server.SmtpCommand;
 import us.bringardner.parley.smtp.server.SmtpRequestProcessor;
 import us.bringardner.parley.smtp.server.SmtpServer;
 import us.bringardner.parley.smtp.spf.SpfResult;

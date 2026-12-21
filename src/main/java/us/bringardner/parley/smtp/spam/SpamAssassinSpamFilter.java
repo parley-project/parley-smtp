@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 
 import us.bringardner.parley.files.ConnectionSetting;
+import us.bringardner.parley.io.CRLFLineReader;
 
 /**
  * Apache SpamAssassin through {@code spamd} (the SPAMC/SPAMD protocol on TCP, default port 783):
@@ -147,10 +148,13 @@ public final class SpamAssassinSpamFilter implements SpamFilter {
 			}
 			out.flush();
 			s.shutdownOutput();
-			String first = new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII)).readLine();
-			if (first == null || !first.startsWith("SPAMD/") || !first.split(" ", 3)[1].equals("0")) {
-				throw new IOException("spamd refused to learn: " + first);
+			try(CRLFLineReader reader = new CRLFLineReader(s.getInputStream())){
+				String first = reader.readLine();
+				if (first == null || !first.startsWith("SPAMD/") || !first.split(" ", 3)[1].equals("0")) {
+					throw new IOException("spamd refused to learn: " + first);
+				}	
 			}
+			
 		}
 	}
 
@@ -162,9 +166,12 @@ public final class SpamAssassinSpamFilter implements SpamFilter {
 			s.getOutputStream().write("PING SPAMC/1.5\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
 			s.getOutputStream().flush();
 			s.shutdownOutput();
-			String first = new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), StandardCharsets.US_ASCII)).readLine();
-			if (first != null && first.startsWith("SPAMD/") && first.toUpperCase(Locale.ROOT).contains("PONG")) {
-				return SpamStatus.up(first.split(" ", 2)[0].substring(6), "spamd answers at " + host + ":" + port);
+			String first;
+			try(CRLFLineReader reader = new CRLFLineReader(s.getInputStream())){
+				first =reader.readLine();
+				if (first != null && first.startsWith("SPAMD/") && first.toUpperCase(Locale.ROOT).contains("PONG")) {
+					return SpamStatus.up(first.split(" ", 2)[0].substring(6), "spamd answers at " + host + ":" + port);
+				}					
 			}
 			return SpamStatus.down("Not a spamd answer at " + host + ":" + port + ": " + first);
 		} catch (IOException e) {

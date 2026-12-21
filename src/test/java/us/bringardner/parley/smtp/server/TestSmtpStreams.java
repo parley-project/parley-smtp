@@ -18,6 +18,7 @@ public class TestSmtpStreams {
 		return new String(b.toByteArray(), StandardCharsets.ISO_8859_1);
 	}
 
+	@SuppressWarnings("resource")
 	@Test
 	public void lineEndsBecomeCrlf() throws IOException {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -28,6 +29,7 @@ public class TestSmtpStreams {
 		assertEquals("a\r\nb\r\nc\r\nd\r\n", text(out));
 	}
 
+	@SuppressWarnings("resource")
 	@Test
 	public void blocksAndSingleBytesGiveTheSameOutput() throws IOException {
 		Random r = new Random(7);

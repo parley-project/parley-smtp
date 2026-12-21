@@ -245,6 +245,7 @@ public class TestConnectionChecks {
 		}
 	}
 
+	@SuppressWarnings("resource")
 	@Test
 	public void pregreet() throws Exception {
 		b.getConnectionChecks().setPregreetMillis(400);
