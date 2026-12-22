@@ -35,8 +35,8 @@ public class TestRegistryDomains {
 
 	@BeforeEach
 	public void setUp() throws Exception {
-		savedRoot = System.getProperty("parley.mail.root");
-		System.setProperty("parley.mail.root", new File(dir, "mail").getPath());
+		savedRoot = System.getProperty("parley.mail.smtp.dataStore");
+		System.setProperty("parley.mail.smtp.dataStore", new File(dir, "mail").getPath());
 		mail = FileSourceFactory.getDefaultFactory().createFileSource(new File(dir, "mail").getPath());
 		MailStoreSetup.setUp(mail, "mx.localhost");
 		File users = new File(dir, "users.txt");
@@ -56,9 +56,9 @@ public class TestRegistryDomains {
 			registry.close();
 		}
 		if (savedRoot == null) {
-			System.clearProperty("parley.mail.root");
+			System.clearProperty("parley.mail.smtp.dataStore");
 		} else {
-			System.setProperty("parley.mail.root", savedRoot);
+			System.setProperty("parley.mail.smtp.dataStore", savedRoot);
 		}
 	}
 

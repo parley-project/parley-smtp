@@ -13,9 +13,14 @@ import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.FileSourceFactory;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.mail.Message;
-import us.bringardner.parley.mail.server.AbstractMailServer;
 import us.bringardner.parley.net.IProcessor;
 import us.bringardner.parley.net.IProcessorFactory;
+import us.bringardner.parley.net.lock.LockDomain;
+import us.bringardner.parley.net.lock.Sharing;
+import us.bringardner.parley.net.lock.StoreClaim;
+import us.bringardner.parley.net.lock.StoreClaimException;
+import us.bringardner.parley.net.lock.StoreLocks;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.server.ServerMain;
 import us.bringardner.parley.smtp.MailAddress;
 import us.bringardner.parley.smtp.SMTP;
@@ -32,6 +37,7 @@ import us.bringardner.parley.smtp.queue.MailQueue;
 import us.bringardner.parley.smtp.queue.ParleyDnsMxResolver;
 import us.bringardner.parley.smtp.queue.QueueEntry;
 import us.bringardner.parley.smtp.queue.QueueHistory;
+import us.bringardner.parley.smtp.queue.SmtpStoreLocks;
 import us.bringardner.parley.smtp.spf.Spf;
 
 /**
@@ -73,7 +79,7 @@ import us.bringardner.parley.smtp.spf.Spf;
  * isn't used, and the server doesn't start. Servers given the same queue share it through the
  * store's locks (in one JVM or several), so the store's sharing must allow them.
  */
-public class SmtpServer extends AbstractMailServer implements SMTP {
+public class SmtpServer extends ParleyServer implements SMTP {
 
 
 	public static final String SMTP_NAME = "JSmtp";
@@ -85,8 +91,6 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	public static final String SUBMISSIONS_PREFIX = "parley.mail.submissions";
 	/** A settings file for the servers' configuration (the file its main reads, or a launcher's). */
 	public static final String CONFIG_PROP = SMTP_PREFIX + ".configFile";
-	/** The maildrop root, shared with POP3 and IMAP. */
-	public static final String ROOT_PROP = MAIL_ROOT_PROP;
 	/** The default queue: a directory of this name under the maildrop root */
 	public static final String QUEUE_DIRECTORY = ".smtp-queue";
 	/** Server setting (after its prefix): its queue, a directory under the maildrop root (default {@value #QUEUE_DIRECTORY}) */
@@ -113,6 +117,9 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	public static final String PROPERTY_RATE_USER_MESSAGES_PER_DAY = "rate.userMessagesPerDay";
 	/** The most recipients a logged-in user may name in 24 hours; 0: no limit. */
 	public static final String PROPERTY_RATE_USER_RECIPIENTS_PER_DAY = "rate.userRecipientsPerDay";
+
+	/** How long stop() waits for the connections to close before the store is given up */
+	private static final long STOP_WAIT_MILLIS = 30_000;
 
 	private final ConnectionChecks connectionChecks = new ConnectionChecks();
 	private final us.bringardner.parley.smtp.spam.Spam spam = new us.bringardner.parley.smtp.spam.Spam();
@@ -144,7 +151,10 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	 *               It reads no other server's settings.
 	 */
 	public SmtpServer(int port, String name, boolean secure, String prefix) {
-		super(port, name, prefix, secure);
+		super(port, name);
+		setPropertyPrefix(prefix);
+		setSecure(secure);
+		setDaemon(false);
 		initMe();
 	}
 
@@ -158,11 +168,6 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		return CONFIG_PROP;
 	}
 
-	@Override
-	protected String getRootProperty() {
-		return ROOT_PROP;
-	}
-
 	public SmtpServer() {
 		this(SMTP_PORT, SMTP_NAME, false);
 	}
@@ -173,22 +178,21 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	 * (parley.mail.submissions.port, default 465), in this process until it is stopped, with
 	 * parley-net's ServerMain.run: the settings are parley-smtp.properties in the settings folder (or
 	 * the file parley.mail.smtp.configFile names) and the command line, read as system properties,
-	 * each server under its prefix. Each server's store is the JMX bean
-	 * us.bringardner.parley:type=MailStore,name=<its id> while it runs (MailServerMain).
+	 * each server under its prefix.
 	 */
 	public static void main(String[] args) throws Exception {
 		ServerMain.run("SmtpServer", args, () -> {
 			java.util.List<ServerMain.Service> ret = new java.util.ArrayList<>();
 			{
 				int p = SMTP_PORT;
-				ret.add(us.bringardner.parley.mail.server.MailServerMain.service(new SmtpServer(p, SMTP_NAME, false, SMTP_PREFIX), "SMTP server", "smtp"));
+				ret.add(ServerMain.service(new SmtpServer(p, SMTP_NAME, false, SMTP_PREFIX), "SMTP server"));
 			}
 			{
 				int p = SUBMISSION_PORT;
-				ret.add(us.bringardner.parley.mail.server.MailServerMain.service(new SmtpServer(p, SMTP_NAME, false, SUBMISSION_PREFIX), "SMTP server (submission port)", "submission"));
+				ret.add(ServerMain.service(new SmtpServer(p, SMTP_NAME, false, SUBMISSION_PREFIX), "SMTP server (submission port)"));
 			}
 			int p = SUBMISSIONS_PORT;
-			ret.add(us.bringardner.parley.mail.server.MailServerMain.service(new SmtpServer(p, SMTP_NAME, true, SUBMISSIONS_PREFIX), "SMTP server (implicit TLS)", "submissions"));
+			ret.add(ServerMain.service(new SmtpServer(p, SMTP_NAME, true, SUBMISSIONS_PREFIX), "SMTP server (implicit TLS)"));
 			return ret;
 		});
 	}
@@ -258,7 +262,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		maxRecipients = setting("maxRecipients", 100);
 		timeout = us.bringardner.parley.core.util.Durations.toIntMillis(durationSetting("timeout", 5 * 60 * 1000));
 		// the session loop closes a session idle for this long (AbstractCommandProcessor.isIdleTooLong)
-		setMaxIdleConnection(timeout);
+		setMaxIdleTime(timeout);
 		maxHops = setting("maxHops", 100);
 		maxNonMailCommands = Math.max(0, setting("maxNonMailCommands", DEFAULT_MAX_NON_MAIL_COMMANDS));
 		String networks = setting("relayNetworks");
@@ -820,6 +824,111 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		if (hostname == null) {
 			problems.add("The hostname isn't set (" + propertyName("hostname") + ")");
 		}
+		if (isSecure()) {
+			String keyStore = getKeyStoreFileName();
+			if (keyStore == null || keyStore.trim().isEmpty()) {
+				problems.add("implicit TLS needs a key store: set " + propertyName(PROPERTY_KEY_STORE_NAME));
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------ the mail store
+
+	/** The mail store: the data store, unless the application gave one */
+	private volatile FileSource maildropRoot;
+	/** True when the application gave the store ({@link #setMaildropRoot}): the settings don't replace it */
+	private volatile boolean rootGiven;
+	private volatile FileSourceFactory factory = FileSourceFactory.getDefaultFactory();
+	/** This server's lock domain and claim on the mail store, while it runs */
+	private LockDomain lockDomain;
+	private StoreClaim storeClaim;
+	/** True once the store is claimed and the queue started, until both are given up */
+	private boolean prepared;
+
+	/**
+	 * The mail store: the root of the mailboxes, the queue, its history and the DMARC reports. It is the
+	 * server's data store ({@value #PROPERTY_DATA_STORE}), unless the application gave another.
+	 *
+	 * @throws IOException if there is none, or it can't be opened
+	 */
+	public synchronized FileSource getMaildropRoot() throws IOException {
+		if (maildropRoot == null) {
+			openMaildropRoot();
+		}
+		if (!maildropRoot.exists()) {
+			maildropRoot.mkdirs();
+		}
+		return maildropRoot;
+	}
+
+	/** Give the mail store in code, in place of the data store. */
+	public synchronized void setMaildropRoot(FileSource root) throws IOException {
+		if (!root.exists()) {
+			if (!root.mkdirs()) {
+				throw new IOException("Can't create the mail store " + root);
+			}
+		} else if (!root.isDirectory()) {
+			throw new IOException("The mail store is not a directory: " + root);
+		}
+		this.maildropRoot = root;
+		this.rootGiven = true;
+		this.factory = root.getFileSourceFactory();
+	}
+
+	/** The file system the mail store is on */
+	public FileSourceFactory getFileSourceFactory() {
+		return factory;
+	}
+
+	private void openMaildropRoot() throws IOException {
+		FileSource root = getDataStore();
+		String text = root == null ? getInheritedProperty(PROPERTY_DATA_STORE) : null;
+		if (text != null && !text.trim().isEmpty()) {
+			// asked for before the start (the queue, say): the server makes its data store when it starts
+			root = FileSource.of(text.trim());
+		}
+		if (root == null) {
+			String why = getDataStoreError();
+			throw new IOException(why != null ? why : "The mail store is not configured (set " + propertyName(PROPERTY_DATA_STORE) + ")");
+		}
+		if (!root.exists()) {
+			root.mkdirs();
+		}
+		if (!root.isDirectory()) {
+			throw new IOException("The mail store is not a directory: " + FileSourceFactory.safe(root.getAbsolutePath()));
+		}
+		maildropRoot = root;
+		factory = root.getFileSourceFactory();
+	}
+
+	/**
+	 * Claim the mail store: with its sharing off, a second server on it is refused (in this JVM or
+	 * another); shared, servers that share it are let in.
+	 */
+	private void claimStore() throws IOException {
+		if (storeClaim != null) {
+			return;
+		}
+		Sharing sharing = getStoreSharing();
+		try {
+			lockDomain = SmtpStoreLocks.acquire(getMaildropRoot(), sharing);
+			String id = getServerId();
+			if (getPort() <= 0 && id.equals(StoreLocks.serverIdOf(null, getName(), getPort()))) {
+				// a server on a port the system picks (0) has no port yet: its default id is its own
+				id = StoreLocks.serverIdOf(null, getName() + "-" + Integer.toHexString(System.identityHashCode(this)), 0);
+			}
+			storeClaim = lockDomain.claimStore(id);
+		} catch (StoreClaimException e) {
+			throw new IOException(e.getMessage() + (sharing == Sharing.OFF
+					? "; its sharing is off: one server at a time. For servers to share it, set " + propertyName(PROPERTY_SHARED_STORE) + " to host, or cluster for several hosts"
+					: e.getMessage() != null && e.getMessage().contains("has the id") ? "; give each server sharing the store its own " + propertyName(PROPERTY_SERVER_ID) : ""), e);
+		}
+	}
+
+	/** Not told, SMTP's servers on one machine share the store: {@code host}. */
+	@Override
+	protected Sharing getDefaultStoreSharing() {
+		return Sharing.HOST;
 	}
 
 	// ------------------------------------------------------------------ life cycle
@@ -857,15 +966,68 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		}
 	}
 
-	/** The queue starts once the store is claimed (so it never delivers from a store another server owns). */
+	/**
+	 * After the framework's and SMTP's settings checks: the store is claimed, then the queue and the DMARC
+	 * reports start (so nothing is delivered from a store another server owns), all before the ports open.
+	 * A step that fails gives up what was taken, and is the server's startup error.
+	 */
 	@Override
-	protected void storeClaimed() throws IOException {
-		checkFileNames();
+	protected synchronized Throwable prepareToStart() {
+		Throwable ret = super.prepareToStart();
+		if (ret != null) {
+			return ret;
+		}
 		try {
+			if (!rootGiven) {
+				maildropRoot = null; // the data store setting may have changed since the last start
+			}
+			getMaildropRoot();
+			claimStore();
+			checkFileNames();
 			startQueue();
-		} catch (IOException e) {
-			logError("Can't start the mail queue", e);
-			throw e;
+			prepared = true;
+		} catch (IOException | RuntimeException e) {
+			releaseStore();
+			logError("Can't start " + getName() + ": " + e.getMessage(), e);
+			return e;
+		}
+		return null;
+	}
+
+	/** The store is given up when the server has stopped, and when a port can't be opened. */
+	@Override
+	public void run() {
+		try {
+			super.run();
+		} finally {
+			releaseStore();
+		}
+	}
+
+	/** Stop: the ports and connections close, then the queue stops, then the store claim is given up. */
+	@Override
+	public void stop() {
+		super.stop();
+		try {
+			join(STOP_WAIT_MILLIS);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+		releaseStore();
+	}
+
+	private synchronized void releaseStore() {
+		if (prepared) {
+			prepared = false;
+			stopQueue();
+		}
+		if (storeClaim != null) {
+			storeClaim.close();
+			storeClaim = null;
+		}
+		if (lockDomain != null) {
+			SmtpStoreLocks.release(lockDomain);
+			lockDomain = null;
 		}
 	}
 
@@ -905,9 +1067,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		}
 	}
 
-	/** The queue stops after connections and before the store claim is given up. */
-	@Override
-	protected synchronized void releasingStore() {
+	private synchronized void stopQueue() {
 		if (queueStarted) {
 			queue.stop();
 			queueStarted = false;
@@ -1080,7 +1240,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	/** Close sessions that send nothing for this long (RFC 5321 section 4.5.3.2.7: at least 5 minutes). */
 	public void setTimeout(int timeout) {
 		this.timeout = timeout;
-		setMaxIdleConnection(timeout);
+		setMaxIdleTime(timeout);
 	}
 
 	/**

@@ -26,7 +26,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import us.bringardner.parley.core.BaseObject;
 import us.bringardner.parley.core.NamedThreadFactory;
 import us.bringardner.parley.files.FileSource;
-import us.bringardner.parley.mail.store.MailLocks;
 import us.bringardner.parley.mail.store.MailboxRegistry;
 import us.bringardner.parley.net.lock.LockDomain;
 import us.bringardner.parley.net.lock.NamedLock;
@@ -48,7 +47,7 @@ import us.bringardner.parley.smtp.dkim.HeaderFields;
  * notifications (RFC 3464) to the sender when asked or when delivery fails.
  * <p>
  * Servers may share the queue directory (see the store's {@code sharing} setting in
- * {@link MailLocks}): when the directory is under a maildrop root with a lock domain, each
+ * {@link SmtpStoreLocks}): when the directory is under a maildrop root with a lock domain, each
  * delivery pass holds the entry's lock {@code queue/<dir>/<id>} (an entry another server is
  * working on is skipped, not waited for) and starts from the envelope on disk, so a message is
  * delivered by one server at a time and no server overwrites another's progress. A shared queue
@@ -197,10 +196,7 @@ public class MailQueue extends BaseObject {
 			if (!dir.exists() && !dir.mkdirs()) {
 				throw new IOException("Can't create the queue directory " + dir.getAbsolutePath());
 			}
-			LockDomain d = MailboxRegistry.get().domainOf(dir);
-			if (d != null) {
-				domain = MailLocks.acquire(d.root()); // our own reference, released by stop()
-			}
+			domain = SmtpStoreLocks.acquireFor(dir); // our own reference, released by stop()
 			syncWithDirectory(true);
 			ok = true;
 		} finally {
@@ -252,7 +248,7 @@ public class MailQueue extends BaseObject {
 				Thread.currentThread().interrupt();
 			} finally {
 				if (d != null) {
-					MailLocks.release(d);
+					SmtpStoreLocks.release(d);
 				}
 			}
 		}, "SmtpQueueStop");
@@ -264,7 +260,7 @@ public class MailQueue extends BaseObject {
 		LockDomain d = domain;
 		domain = null;
 		if (d != null) {
-			MailLocks.release(d);
+			SmtpStoreLocks.release(d);
 		}
 	}
 

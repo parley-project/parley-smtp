@@ -53,7 +53,7 @@ public class TestSharedQueue {
 	public static void setUpStore() throws Exception {
 		root = FileSourceFactory.getDefaultFactory().createTempDirectory("sharedQueue");
 		MailLocks.writeStoreSettings(root, Sharing.CLUSTER); // the store's own settings
-		domain = MailLocks.acquire(root);
+		domain = SmtpStoreLocks.acquire(root, Sharing.CLUSTER);
 		other = Locks.open(LockOptions.sharing(Sharing.CLUSTER).withOwnerId("other").withLease(Duration.ofSeconds(2), Duration.ofMillis(400)));
 		otherDomain = other.domain("mail", root);
 	}
@@ -63,7 +63,7 @@ public class TestSharedQueue {
 		if (other != null) {
 			other.close();
 		}
-		MailLocks.release(domain);
+		SmtpStoreLocks.release(domain);
 		deleteAll(root);
 	}
 
@@ -204,7 +204,7 @@ public class TestSharedQueue {
 		});
 		q1.stopWaitMillis = 100;
 		q1.start();
-		MailLocks.release(domain); // the queue's reference is the only one: as when its server stops
+		SmtpStoreLocks.release(domain); // the queue's reference is the only one: as when its server stops
 		QueueEntry e = q1.enqueue(MailAddress.parse("x@s.test", true), List.of(MailAddress.parse("someone@far.test", true)),
 				new ByteArrayInputStream("Subject: slow\r\n\r\nx\r\n".getBytes(StandardCharsets.UTF_8)), false);
 		assertTrue(delivering.await(10, java.util.concurrent.TimeUnit.SECONDS), "the delivery started");
@@ -214,7 +214,7 @@ public class TestSharedQueue {
 			Thread.sleep(300);
 			assertTrue(otherDomain.tryLock(name, Mode.EXCLUSIVE) == null, "still held while it delivers");
 		} finally {
-			domain = MailLocks.acquire(root);
+			domain = SmtpStoreLocks.acquire(root, Sharing.CLUSTER);
 		}
 		finish.countDown();
 		waitFor(() -> {

@@ -31,7 +31,7 @@ import us.bringardner.parley.logging.testing.ErrorsExpected;
 @ErrorsExpected
 public class TestDurationSettings {
 
-	private static final String[] CLEARED = { "parley.mail.root", "parley.mail.smtp.hostname", "parley.mail.smtp.timeout",
+	private static final String[] CLEARED = { "parley.mail.smtp.dataStore", "parley.mail.smtp.hostname", "parley.mail.smtp.timeout",
 			"parley.mail.smtp.pregreet.delay", "parley.mail.smtp.spam.timeout" };
 
 	@TempDir
@@ -45,7 +45,7 @@ public class TestDurationSettings {
 			saved.put(n, System.getProperty(n));
 			System.clearProperty(n);
 		}
-		System.setProperty("parley.mail.root", new File(dir, "mail").getPath());
+		System.setProperty("parley.mail.smtp.dataStore", new File(dir, "mail").getPath());
 		System.setProperty("parley.mail.smtp.hostname", "mx.localhost");
 	}
 

@@ -45,7 +45,7 @@ import us.bringardner.parley.smtp.test.MailStoreSetup;
  */
 public class TestSharedHostname {
 
-	private static final String[] CLEARED = { "parley.mail.root", "parley.mail.smtp.hostname",
+	private static final String[] CLEARED = { "parley.mail.smtp.dataStore", "parley.mail.smtp.hostname",
 			"parley.mail.submission.hostname", "parley.mail.submissions.hostname" };
 
 	@TempDir
@@ -59,7 +59,7 @@ public class TestSharedHostname {
 			saved.put(n, System.getProperty(n));
 			System.clearProperty(n);
 		}
-		System.setProperty("parley.mail.root", new File(dir, "mail").getPath());
+		System.setProperty("parley.mail.smtp.dataStore", new File(dir, "mail").getPath());
 		FileSource mail = FileSourceFactory.getDefaultFactory().createFileSource(new File(dir, "mail").getPath());
 		MailStoreSetup.setUp(mail, "mx.localhost");
 	}

@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
 import java.util.zip.GZIPOutputStream;
 
 import us.bringardner.parley.files.FileSource;
-import us.bringardner.parley.mail.store.MailLocks;
+import us.bringardner.parley.smtp.queue.SmtpStoreLocks;
 import us.bringardner.parley.mail.store.MailboxRegistry;
 import us.bringardner.parley.net.lock.LockDomain;
 import us.bringardner.parley.net.lock.NamedLock;
@@ -160,10 +160,7 @@ public final class DmarcReporter {
 			dir.mkdirs();
 		}
 		this.dir = dir;
-		LockDomain d = MailboxRegistry.get().domainOf(dir);
-		if (d != null) {
-			domain = MailLocks.acquire(d.root()); // our own reference, released by stop()
-		}
+		domain = SmtpStoreLocks.acquireFor(dir); // our own reference, released by stop()
 		tag = Long.toString(RANDOM.nextLong() & Long.MAX_VALUE, 36);
 		this.sender = sender;
 		this.dns = dns;
@@ -185,7 +182,7 @@ public final class DmarcReporter {
 		LockDomain d = domain;
 		domain = null;
 		if (d != null) {
-			MailLocks.release(d);
+			SmtpStoreLocks.release(d);
 		}
 	}
 
