@@ -55,10 +55,9 @@ public class TestLoginBan {
 			}
 		}
 		assertTrue(b.getLoginBans().bannedFor(InetAddress.getLoopbackAddress()) > 0);
-		// a banned address is closed with no reply (parley-core's HubAdmission.BANNED)
-		try (java.net.Socket s = new java.net.Socket(InetAddress.getLoopbackAddress(), b.getLocalPort())) {
-			s.setSoTimeout(10000);
-			assertEquals(-1, s.getInputStream().read());
+		try (TestSmtpServer.Client c = new TestSmtpServer.Client(b.getLocalPort())) {
+			assertEquals(SmtpServer.DEFAULT_SERVER_BUSY_MESSAGE, c.greeting.trim());
+			assertTrue(c.greeting.startsWith("421 "), c.greeting);
 		}
 	}
 }

@@ -10,7 +10,6 @@
 - **The queue's settings are the server's.** `queue.properties` is not read (a warning says so) and `MailQueue.readSettings` and `writeSettings` are gone. Set `smartHost`, `retry`, `resolver` and the rest under each server's prefix.
 - **`start()` doesn't throw when the server can't start:** use `startAndWait` or `getStartupError()`.
 - The mail store's JMX bean is gone. The queue's stays.
-- A banned address is closed without a reply (parley-core's `HubAdmission.BANNED`), not with a `421`.
 
 ### Fixed (2026-12-22: a process without a UTF-8 locale, and delivery errors)
 
