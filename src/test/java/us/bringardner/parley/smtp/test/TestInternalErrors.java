@@ -6,6 +6,8 @@ import static us.bringardner.parley.mail.test.MailTestSupport.ACL_FILE;
 import static us.bringardner.parley.mail.test.MailTestSupport.deleteAll;
 
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -20,11 +22,12 @@ import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.smtp.server.SmtpServer;
 
 /**
- * A class that can't be loaded (a jar left off the class path) is a LinkageError, not a RuntimeException.
- * The client is still answered, and a message that was saved is not refused: it would be sent again.
+ * Failures inside the server: a class that can't be loaded (a jar left off the class path, a LinkageError),
+ * a disk that can't be written. The client is answered, a message that was saved is not refused (it would be
+ * sent again), and message content still on the way is never read as commands.
  * The server is stopped and its store deleted after each test.
  */
-public class TestMissingClass {
+public class TestInternalErrors {
 
 	private static final String PREFIX = "parley.mail.smtp.";
 
@@ -37,7 +40,7 @@ public class TestMissingClass {
 	public void setUp() throws Exception {
 		System.setProperty(PREFIX + FileUserRegistry.PROPERTY_FILE, ACL_FILE);
 		System.setProperty(PREFIX + Server.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getName());
-		root = FileSourceFactory.getDefaultFactory().createTempDirectory("missingClass");
+		root = FileSourceFactory.getDefaultFactory().createTempDirectory("internalErrors");
 		server = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
 		server.setMaildropRoot(root);
 		MailStoreSetup.setUp(root);
@@ -101,14 +104,58 @@ public class TestMissingClass {
 			String r = c.sendMail("a@x.test", "team1@b.test", MESSAGE);
 			assertTrue(r.startsWith("451 4.3.0"), r);
 			// what was still on the way was message content, so nothing more is read as a command
-			String next;
-			try {
-				next = c.cmd("NOOP");
-			} catch (IOException closed) {
-				next = null;
-			}
-			assertNull(next);
+			assertNothingMore(c);
 		}
+	}
+
+	@Test
+	public void afterDataAMessageThatCannotBeSavedClosesTheConnection() throws Exception {
+		breakTheQueueDirectory();
+		try (TestSmtpServer.Client c = new TestSmtpServer.Client(server.getLocalPort())) {
+			c.ok("EHLO client.example", "250");
+			c.ok("MAIL FROM:<a@x.test>", "250");
+			c.ok("RCPT TO:<team1@b.test>", "250");
+			c.ok("DATA", "354");
+			String r = c.reply();
+			assertTrue(r.startsWith("451 4.3.0"), r);
+			// a line of the message that looks like a command
+			assertNothingMore(c);
+		}
+	}
+
+	@Test
+	public void aChunkThatCannotBeSavedClosesTheConnection() throws Exception {
+		breakTheQueueDirectory();
+		try (TestSmtpServer.Client c = new TestSmtpServer.Client(server.getLocalPort())) {
+			c.ok("EHLO client.example", "250");
+			c.ok("MAIL FROM:<a@x.test>", "250");
+			c.ok("RCPT TO:<team1@b.test>", "250");
+			// the chunk is a line that looks like a command
+			c.sendRaw("BDAT 6\r\nNOOP\r\n".getBytes(StandardCharsets.US_ASCII));
+			String r = c.reply();
+			assertTrue(r.startsWith("451 4.3.0"), r);
+			assertNothingMore(c);
+		}
+	}
+
+	/** A file where the queue's directory belongs: no message can be written */
+	private void breakTheQueueDirectory() throws IOException {
+		FileSource dir = server.getQueue().incoming("x").getParentFile();
+		deleteAll(dir);
+		try (OutputStream out = dir.getOutputStream()) {
+			out.write(1);
+		}
+	}
+
+	/** Sending NOOP gets no reply: the server closed the connection */
+	private static void assertNothingMore(TestSmtpServer.Client c) {
+		String next;
+		try {
+			next = c.cmd("NOOP");
+		} catch (IOException closed) {
+			next = null;
+		}
+		assertNull(next);
 	}
 
 	private boolean delivered() {

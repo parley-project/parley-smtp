@@ -251,15 +251,27 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 				throw new ConnectionLostException(e);
 			}
 			logError("Error in " + verb, e);
+			closeAfterContent(verb);
 			reply(LOCAL_ERROR, "4.3.0", "Local error in processing; try again later");
+		} catch (RuntimeException e) {
+			// the caller logs it and replies 451
+			closeAfterContent(verb);
+			throw e;
 		} catch (LinkageError e) {
 			// a class can't be loaded (a jar left off the class path); a RuntimeException is answered by the caller
 			logError("Error in " + verb, e);
+			closeAfterContent(verb);
 			reply(LOCAL_ERROR, "4.3.0", "Local error in processing; try again later");
-			if (verb.equals("DATA") || verb.equals("BDAT")) {
-				// what is still on the way may be message content, which must not be read as commands
-				closing = true;
-			}
+		}
+	}
+
+	/**
+	 * A DATA or BDAT that failed ends the session: what is still on the way may be message content, which
+	 * must not be read as commands.
+	 */
+	private void closeAfterContent(String verb) {
+		if (verb.equals("DATA") || verb.equals("BDAT")) {
+			closing = true;
 		}
 	}
 
