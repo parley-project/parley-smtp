@@ -252,6 +252,14 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 			}
 			logError("Error in " + verb, e);
 			reply(LOCAL_ERROR, "4.3.0", "Local error in processing; try again later");
+		} catch (LinkageError e) {
+			// a class can't be loaded (a jar left off the class path); a RuntimeException is answered by the caller
+			logError("Error in " + verb, e);
+			reply(LOCAL_ERROR, "4.3.0", "Local error in processing; try again later");
+			if (verb.equals("DATA") || verb.equals("BDAT")) {
+				// what is still on the way may be message content, which must not be read as commands
+				closing = true;
+			}
 		}
 	}
 

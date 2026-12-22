@@ -462,7 +462,8 @@ public class MailQueue extends BaseObject {
 		for (QueueListener l : listeners) {
 			try {
 				l.queueEvent(event);
-			} catch (RuntimeException ex) {
+			} catch (RuntimeException | LinkageError ex) {
+				// LinkageError: a jar the listener needs is missing. The message is saved, so it must not be refused
 				logWarn("A queue listener failed on " + event, ex);
 			}
 		}
