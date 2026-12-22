@@ -1,5 +1,6 @@
 package us.bringardner.parley.smtp.server;
 
+import us.bringardner.parley.net.IConnection;
 import us.bringardner.parley.io.LineTooLongException;
 import java.io.BufferedOutputStream;
 import java.io.FilterOutputStream;
@@ -7,7 +8,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
-import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -285,7 +285,7 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 
 	/** Wait for the pregreet time; the refusal if the client sends anything before our greeting. */
 	private ConnectionChecks.Refusal waitForGreeting(ConnectionChecks cc) throws IOException {
-		InputStream raw = getConnection().getSocket().getInputStream();
+		InputStream raw = getConnection().getInputStream();
 		long end = System.currentTimeMillis() + cc.getPregreetMillis();
 		while (true) {
 			if (raw.available() > 0 || in.hasBuffered()) {
@@ -492,10 +492,10 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 	}
 
 	private void openStreams() throws IOException {
-		Socket s = getConnection().getSocket();
-		s.setSoTimeout(POLL_INTERVAL);
-		InputStream rawIn = s.getInputStream();
-		OutputStream rawOut = s.getOutputStream();
+		IConnection con = getConnection();
+		con.setTimeout(POLL_INTERVAL);
+		InputStream rawIn = con.getInputStream();
+		OutputStream rawOut = con.getOutputStream();
 		in = new SmtpInput(new java.io.FilterInputStream(rawIn) {
 			@Override
 			public int read(byte[] b, int off, int len) throws IOException {
@@ -598,7 +598,7 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 	}
 
 	public InetAddress getClientAddress() {
-		return getConnection().getSocket().getInetAddress();
+		return getConnection().getRemoteAddress();
 	}
 
 	/** True if the client may send to non-local domains. */
