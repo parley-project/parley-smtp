@@ -187,8 +187,22 @@ public class TestConnectionChecks {
 	@Test
 	public void concurrentConnections() throws Exception {
 		b.getConnectionChecks().setMaxConcurrentPerAddress(1);
-		try (TestSmtpServer.Client first = new TestSmtpServer.Client(b.getLocalPort())) {
-			assertTrue(first.greeting.startsWith("220 "), first.greeting);
+		// an earlier test's connection is counted out a moment after its client closed it
+		TestSmtpServer.Client[] let = new TestSmtpServer.Client[1];
+		TestSmtpServer.waitFor(() -> {
+			try {
+				TestSmtpServer.Client c = new TestSmtpServer.Client(b.getLocalPort());
+				if (c.greeting.startsWith("220 ")) {
+					let[0] = c;
+					return true;
+				}
+				c.close();
+				return false;
+			} catch (java.io.IOException e) {
+				return false;
+			}
+		}, 10_000, "the first client to be let in");
+		try (TestSmtpServer.Client first = let[0]) {
 			try (TestSmtpServer.Client second = new TestSmtpServer.Client(b.getLocalPort())) {
 				assertTrue(second.greeting.startsWith("421 4.7.0 "), second.greeting);
 			}
