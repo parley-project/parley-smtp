@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import us.bringardner.parley.core.setting.SettingDescriptor;
 import us.bringardner.parley.core.util.AddressMatcher;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.FileSourceFactory;
@@ -74,10 +75,10 @@ import us.bringardner.parley.smtp.spf.Spf;
  * by default, and skipped for clients that may relay) and where its queue is ({@value #QUEUE},
  * default {@value #QUEUE_DIRECTORY} under the maildrop root).
  * <p>
- * The queue is a shared asset and carries its own settings ({@link MailQueue#SETTINGS_FILE} in its
- * directory): how its mail is delivered, read by every server that uses it. A queue without them
- * isn't used, and the server doesn't start. Servers given the same queue share it through the
- * store's locks (in one JVM or several), so the store's sharing must allow them.
+ * How mail is delivered, signed and reported on ({@code smartHost}, {@code retry}, {@code resolver} ...) is
+ * in this server's own settings too; {@link #getSettingDescriptors()} has every one. Servers that use the
+ * same queue are each given theirs, and share it through the store's locks (in one JVM or several), so the
+ * store's sharing must allow them.
  */
 public class SmtpServer extends ParleyServer implements SMTP {
 
@@ -218,9 +219,15 @@ public class SmtpServer extends ParleyServer implements SMTP {
 
 	// ------------------------------------------------------------------ settings
 
+	/** The values given to the setting descriptors ({@link #applySettings}): they win over the properties */
+	private final java.util.Map<String, String> givenSettings = new java.util.concurrent.ConcurrentHashMap<>();
+
 	/** A setting of this server (after its prefix), or null */
 	private String setting(String name) {
-		String v = getProperty(propertyName(name));
+		String v = givenSettings.get(name);
+		if (v == null) {
+			v = getProperty(propertyName(name));
+		}
 		return v == null || v.trim().isEmpty() ? null : v.trim();
 	}
 
@@ -241,7 +248,63 @@ public class SmtpServer extends ParleyServer implements SMTP {
 
 	/** A duration setting of this server ({@code 30s}, {@code 5m}; a bare number is ms), in ms */
 	private long durationSetting(String name, long defaultMillis) {
-		return getDuration(propertyName(name), defaultMillis);
+		String v = givenSettings.get(name);
+		return v == null ? getDuration(propertyName(name), defaultMillis) : us.bringardner.parley.core.util.Durations.parse(v);
+	}
+
+	@Override
+	public java.util.List<SettingDescriptor> getSettingDescriptors() {
+		java.util.List<SettingDescriptor> ret = super.getSettingDescriptors();
+		// the idle time is SMTP's timeout setting
+		ret.removeIf(d -> d.getKey().equals(PROPERTY_MAX_IDLE_TIME));
+		ret.addAll(storeSharingDescriptors());
+		ret.addAll(SmtpSettings.descriptors(this::setting, this::give));
+		return ret;
+	}
+
+	@Override
+	public synchronized void applySettings(java.util.Map<String, String> values) {
+		super.applySettings(values);
+		String store = values.get(propertyName(PROPERTY_DATA_STORE));
+		if (store != null && !store.isBlank()) {
+			givenDataStore = store.trim();
+			if (!rootGiven && !queueStarted) {
+				maildropRoot = null;
+				factory = FileSourceFactory.getDefaultFactory();
+			}
+		}
+		readServerSettings();
+		String requireTls = values.get(propertyName("requireTls"));
+		if (requireTls != null && !requireTls.isBlank()) {
+			setRequireTls(Boolean.parseBoolean(requireTls.trim())); // over a property that says otherwise
+		}
+		if (ownsQueue && !queueStarted) {
+			queue = null; // made before these values: the next start makes it again with them
+		}
+	}
+
+	/** The data store's location among applied settings: the DataStore itself is only made at the start */
+	private volatile String givenDataStore;
+
+	/** A value from a setting's descriptor: an empty one takes an earlier one back */
+	private void give(String name, String value) {
+		if (value == null || value.isBlank()) {
+			givenSettings.remove(name);
+		} else {
+			givenSettings.put(name, value.trim());
+		}
+	}
+
+	/** The settings of the queue: how it delivers mail, signs it and reports on it */
+	private java.util.Properties deliverySettings() {
+		java.util.Properties ret = new java.util.Properties();
+		for (String name : SmtpSettings.DELIVERY) {
+			String v = setting(name);
+			if (v != null) {
+				ret.setProperty(name, v);
+			}
+		}
+		return ret;
 	}
 
 	/**
@@ -256,7 +319,9 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	}
 
 	private void readServerSettings() {
-		setRequireTls(setting("requireTls", false));
+		if (setting("requireTls") != null) {
+			setRequireTls(setting("requireTls", false));
+		}
 		hostname = setting("hostname"); // required: start() says so
 		maxMessageSize = setting("maxMessageSize", DEFAULT_MAX_MESSAGE_SIZE);
 		maxRecipients = setting("maxRecipients", 100);
@@ -327,31 +392,6 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	/** SMTP's id for its own credential settings, {@code parley.credentials.smtp.*} */
 	public static final String CREDENTIALS_ID = "smtp";
 
-	/** The queue's 1.x / earlier 2.0.0 names, and what they are now (a warning names the new one) */
-	private static final java.util.Map<String, String> RENAMED_QUEUE_SETTINGS;
-	static {
-		java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
-		m.put("relayHost", "smartHost (and smartHost.port)");
-		m.put("relayUser", "smartHost.user");
-		m.put("relayPassword", "smartHost.password");
-		m.put("relayAuth", "smartHost.auth");
-		m.put("relayTls", "smartHost.tls");
-		m.put("maxAgeHours", "maxAge, a duration (5d)");
-		m.put("delayWarningHours", "delayWarning, a duration (4h)");
-		m.put("dmarc.reportIntervalHours", "dmarc.reportInterval, a duration (24h)");
-		RENAMED_QUEUE_SETTINGS = java.util.Collections.unmodifiableMap(m);
-	}
-
-	/** Queue settings the user registry took over, and where each one is now */
-	private static final java.util.Map<String, String> OLD_QUEUE_SETTING_NOW;
-	static {
-		java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
-		m.put("aliases", "an alias is an attribute of the users and groups that have it (alias.NAME=true), and a user's forward attribute forwards");
-		m.put("dkim.keys", "a domain's key is its dkim.selector and dkim.key attributes in the user registry");
-		m.put("dkim.shared", "the shared key is the primary domain's (the domain with the primary attribute)");
-		OLD_QUEUE_SETTING_NOW = java.util.Collections.unmodifiableMap(m);
-	}
-
 	/** A queue setting, or null */
 	private static String queueSetting(java.util.Properties q, String name) {
 		String v = q.getProperty(name);
@@ -359,50 +399,30 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	}
 
 	/**
-	 * Use the queue's own settings ({@link MailQueue#SETTINGS_FILE}): how its mail is delivered.
-	 * Every server that uses the queue reads the same ones.
+	 * Use the delivery settings.
 	 *
 	 * @throws IOException if a required one is wrong, or the registry can't list the domains
 	 */
-	private void useQueueSettings(java.util.Properties q, FileSource queueDir) throws IOException {
-		String where = " (" + queueDir.getAbsolutePath() + "/" + MailQueue.SETTINGS_FILE + ")";
+	private void useQueueSettings(java.util.Properties q) throws IOException {
+		String where = "";
 		checkQueueSettings(q, where); // before anything is changed: a refused queue leaves nothing behind
 		try {
 			applyQueueSettings(q, where);
 		} catch (RuntimeException e) {
-			throw new IOException("Wrong mail queue settings" + where + ": " + e.getMessage(), e);
+			throw new IOException("Wrong delivery settings: " + e.getMessage(), e);
 		}
 	}
 
-	/** The queue's settings that must be there, or be right, before any is used */
+	/** The delivery settings that must be there, or be right, before any is used */
 	private void checkQueueSettings(java.util.Properties q, String where) throws IOException {
-		if (queueSetting(q, "hostname") != null) {
-			// the queue is shared by every machine that uses the store, so one name there can't be each machine's own
-			logWarn("The mail queue's hostname" + where + " is no longer read: this server's own " + propertyName("hostname")
-					+ " is the name it gives in HELO, bounces and reports. Remove it.");
-		}
-		for (String old : new String[] { "aliases", "dkim.keys", "dkim.shared" }) {
-			if (queueSetting(q, old) != null) {
-				logWarn("The mail queue's " + old + where + " is no longer read: " + OLD_QUEUE_SETTING_NOW.get(old) + ". Remove it.");
-			}
-		}
-		if (queueSetting(q, "domains") != null) {
-			// the domains are principals in the user registry now (they are not kept in the queue's settings)
-			logWarn("The mail queue's domains" + where + " are no longer read: the local domains are the domains in the user registry. Remove it.");
-		}
 		String pw = queueSetting(q, "smartHost.password");
 		if (pw != null && !us.bringardner.parley.files.credentials.CredentialRef.isReference(pw)) {
-			throw new IOException("The mail queue's smartHost.password must name where the password is kept (@keychain:..., @file:..., @env:...), not hold it"
+			throw new IOException("smartHost.password must name where the password is kept (@keychain:..., @file:..., @env:...), not hold it"
 					+ where);
 		}
 		String smartHost = queueSetting(q, "smartHost");
 		if (smartHost != null && smartHost.matches("[^:\\[\\]]+:\\d+")) {
-			throw new IOException("The mail queue's smartHost is the host only (" + smartHost + "): put the port in smartHost.port" + where);
-		}
-		for (java.util.Map.Entry<String, String> e : RENAMED_QUEUE_SETTINGS.entrySet()) {
-			if (queueSetting(q, e.getKey()) != null) {
-				logError("The mail queue's " + e.getKey() + where + " is no longer read: it is " + e.getValue() + " in 2.0.0");
-			}
+			throw new IOException("smartHost is the host only (" + smartHost + "): put the port in smartHost.port" + where);
 		}
 		DmarcReporter reporter = deliveryConfig.getDmarc().getReporter();
 		String agg = queueSetting(q, "dmarc.aggregateReports");
@@ -766,9 +786,9 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	 * them at once; a mail being received or delivered sees the old ones or the new ones. Every one is
 	 * read before any is used, so nothing changes when one can't be read.
 	 */
-	private String reloadQueueSettings(FileSource dir) throws IOException {
-		String where = " (" + dir.getAbsolutePath() + "/" + MailQueue.SETTINGS_FILE + ")";
-		java.util.Properties q = MailQueue.readSettings(dir);
+	private String reloadQueueSettings() throws IOException {
+		String where = "";
+		java.util.Properties q = deliverySettings();
 		List<String> domainList = registryDomains();
 		List<DkimSigner> signers;
 		try {
@@ -882,7 +902,10 @@ public class SmtpServer extends ParleyServer implements SMTP {
 
 	private void openMaildropRoot() throws IOException {
 		FileSource root = getDataStore();
-		String text = root == null ? getInheritedProperty(PROPERTY_DATA_STORE) : null;
+		String text = null;
+		if (root == null) {
+			text = givenDataStore != null ? givenDataStore : getInheritedProperty(PROPERTY_DATA_STORE);
+		}
 		if (text != null && !text.trim().isEmpty()) {
 			// asked for before the start (the queue, say): the server makes its data store when it starts
 			root = FileSource.of(text.trim());
@@ -1099,13 +1122,17 @@ public class SmtpServer extends ParleyServer implements SMTP {
 			try {
 				FileSource root = getMaildropRoot();
 				FileSource dir = queueDirectory(root);
-				java.util.Properties settings = MailQueue.readSettings(dir);
-				useQueueSettings(settings, dir);
+				if (dir.getChild(MailQueue.SETTINGS_FILE).isFile()) {
+					logWarn(MailQueue.SETTINGS_FILE + " in " + dir.getAbsolutePath()
+							+ " is not read: the delivery settings are this server's own (" + propertyName("*") + ")");
+				}
+				java.util.Properties settings = deliverySettings();
+				useQueueSettings(settings);
 				deliveryConfig.setMaildropRoot(root);
 				deliveryConfig.setUserRegistry(getUserRegistry());
 				QueueHistory history = QueueHistory.fromSettings(root, settings);
 				MailQueue made = new MailQueue(dir, deliveryConfig);
-				made.setReloader(() -> reloadQueueSettings(dir));
+				made.setReloader(() -> reloadQueueSettings());
 				if (history != null) {
 					made.addQueueListener(history);
 					queueHistory = history;

@@ -20,8 +20,7 @@ import us.bringardner.parley.net.server.KnownSettings;
 /**
  * To-Do 2.16: parley-smtp's list of settings (META-INF/parley/settings.list) has every name its code
  * spells out, and every name its servers read while they start and take a message, so a server's
- * start-up check never warns about a real setting. (The queue's own settings, in its
- * queue.properties, aren't server settings.)
+ * start-up check never warns about a real setting.
  */
 public class TestKnownSettings {
 

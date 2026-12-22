@@ -133,7 +133,7 @@ public class TestFileSourceSettings {
 		write(fs, "/keys/a.pem", DkimKeys.toPem(kp.getPrivate()));
 		FileSource root = fs.createFileSource("/store");
 		root.mkdirs();
-		MailStoreSetup.setUp(root, "mx.a.test");
+		MailStoreSetup.setUp(root);
 		Path users = dir.resolve("users.txt");
 		Files.write(users, "root , pw , admin\ndomain: a.test , dkim.selector=s1|dkim.key=/keys/a.pem\n".getBytes(StandardCharsets.UTF_8));
 		FileUserRegistry registry = new FileUserRegistry();

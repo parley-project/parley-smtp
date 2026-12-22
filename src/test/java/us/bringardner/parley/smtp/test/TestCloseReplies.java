@@ -26,7 +26,7 @@ public class TestCloseReplies {
 		SmtpServer s = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
 		try {
 			s.setMaildropRoot(root);
-			MailStoreSetup.setUp(root, "mx.c.test");
+			MailStoreSetup.setUp(root);
 			s.setHostname("mx.c.test");
 			s.startAndWait(10000);
 			try (TestSmtpServer.Client c = new TestSmtpServer.Client(s.getLocalPort())) {

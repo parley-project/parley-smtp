@@ -24,9 +24,9 @@ import us.bringardner.parley.smtp.test.MailStoreSetup;
 import us.bringardner.parley.logging.testing.ErrorsExpected;
 
 /**
- * 2.0.0's settings with a unit in the value, not the name (To-Do 2.19): the queue's maxAge,
+ * 2.0.0's settings with a unit in the value, not the name (To-Do 2.19): maxAge,
  * delayWarning, retry and dmarc.reportInterval, the server's timeout and pregreet.delay; and the
- * queue's smart host as smartHost.* (was relayHost...).
+ * smart host as smartHost.* (was relayHost...).
  */
 @ErrorsExpected
 public class TestDurationSettings {
@@ -38,6 +38,8 @@ public class TestDurationSettings {
 	File dir;
 
 	private final Map<String, String> saved = new HashMap<>();
+	/** The delivery settings a test set: none outlives it */
+	private final java.util.List<String> set = new java.util.ArrayList<>();
 
 	@BeforeEach
 	public void setUp() {
@@ -51,6 +53,7 @@ public class TestDurationSettings {
 
 	@AfterEach
 	public void restore() {
+		set.forEach(System::clearProperty);
 		for (String n : CLEARED) {
 			System.clearProperty(n);
 			if (saved.get(n) != null) {
@@ -65,7 +68,7 @@ public class TestDurationSettings {
 
 	@Test
 	public void theQueuesTimesAreDurations() throws Exception {
-		MailStoreSetup.setUp(mail(), "mx.localhost", "maxAge", "5d", "delayWarning", "90m", "retry", "30s, 5m,1h",
+		delivery("maxAge", "5d", "delayWarning", "90m", "retry", "30s, 5m,1h",
 				"dmarc.reportInterval", "12h");
 		SmtpServer s = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
 		DeliveryConfig c = s.getQueue().getConfig();
@@ -78,7 +81,7 @@ public class TestDurationSettings {
 	@Test
 	public void theOldHourAndMinuteSettingsAreNotRead() throws Exception {
 		DeliveryConfig defaults = new DeliveryConfig();
-		MailStoreSetup.setUp(mail(), "mx.localhost", "maxAgeHours", "1", "delayWarningHours", "1",
+		delivery("maxAgeHours", "1", "delayWarningHours", "1",
 				"dmarc.reportIntervalHours", "1");
 		DeliveryConfig c = new SmtpServer(0, SmtpServer.SMTP_NAME, false).getQueue().getConfig();
 		assertEquals(defaults.getMaxAge(), c.getMaxAge());
@@ -87,14 +90,14 @@ public class TestDurationSettings {
 
 	@Test
 	public void aWrongDurationRefusesTheQueue() throws Exception {
-		MailStoreSetup.setUp(mail(), "mx.localhost", "maxAge", "five days");
+		delivery("maxAge", "five days");
 		UncheckedIOException e = assertThrows(UncheckedIOException.class, () -> new SmtpServer(0, SmtpServer.SMTP_NAME, false).getQueue());
 		assertTrue(e.getMessage().contains("maxAge"), e.getMessage());
 	}
 
 	@Test
 	public void theSmartHostIsSmartHostStar() throws Exception {
-		MailStoreSetup.setUp(mail(), "mx.localhost", "smartHost", "smtp.provider.example", "smartHost.port", "2525",
+		delivery("smartHost", "smtp.provider.example", "smartHost.port", "2525",
 				"smartHost.user", "me", "smartHost.auth", "SCRAM-SHA-256, PLAIN", "smartHost.tls", "opportunistic");
 		DeliveryConfig c = new SmtpServer(0, SmtpServer.SMTP_NAME, false).getQueue().getConfig();
 		assertEquals("smtp.provider.example", c.getRelayHost());
@@ -106,20 +109,20 @@ public class TestDurationSettings {
 
 	@Test
 	public void theSmartHostsPortDefaultsToSubmission() throws Exception {
-		MailStoreSetup.setUp(mail(), "mx.localhost", "smartHost", "smtp.provider.example");
+		delivery("smartHost", "smtp.provider.example");
 		assertEquals(587, new SmtpServer(0, SmtpServer.SMTP_NAME, false).getQueue().getConfig().getRelayPort());
 	}
 
 	@Test
 	public void aPortInSmartHostIsRefused() throws Exception {
-		MailStoreSetup.setUp(mail(), "mx.localhost", "smartHost", "smtp.provider.example:2525");
+		delivery("smartHost", "smtp.provider.example:2525");
 		UncheckedIOException e = assertThrows(UncheckedIOException.class, () -> new SmtpServer(0, SmtpServer.SMTP_NAME, false).getQueue());
 		assertTrue(e.getMessage().contains("smartHost.port"), e.getMessage());
 	}
 
 	@Test
 	public void theOldRelaySettingsAreNotRead() throws Exception {
-		MailStoreSetup.setUp(mail(), "mx.localhost", "relayHost", "smtp.provider.example:2525", "relayUser", "me");
+		delivery("relayHost", "smtp.provider.example:2525", "relayUser", "me");
 		DeliveryConfig c = new SmtpServer(0, SmtpServer.SMTP_NAME, false).getQueue().getConfig();
 		assertNull(c.getRelayHost());
 		assertNull(c.getRelayUser());
@@ -127,7 +130,7 @@ public class TestDurationSettings {
 
 	@Test
 	public void aSmartHostPasswordMustBeAReference() throws Exception {
-		MailStoreSetup.setUp(mail(), "mx.localhost", "smartHost", "smtp.provider.example", "smartHost.password", "hunter2");
+		delivery("smartHost", "smtp.provider.example", "smartHost.password", "hunter2");
 		UncheckedIOException e = assertThrows(UncheckedIOException.class, () -> new SmtpServer(0, SmtpServer.SMTP_NAME, false).getQueue());
 		assertTrue(e.getMessage().contains("smartHost.password"), e.getMessage());
 	}
@@ -141,5 +144,13 @@ public class TestDurationSettings {
 		assertEquals(120_000, s.getTimeout());
 		assertEquals(3_000, s.getConnectionChecks().getPregreetMillis());
 		assertEquals(750, s.getSpam().getTimeoutMillis());
+	}
+
+	/** Delivery settings of the server, as name and value pairs */
+	private void delivery(String... settings) {
+		for (int i = 0; i + 1 < settings.length; i += 2) {
+			set.add("parley.mail.smtp." + settings[i]);
+			System.setProperty("parley.mail.smtp." + settings[i], settings[i + 1]);
+		}
 	}
 }

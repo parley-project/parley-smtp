@@ -30,7 +30,7 @@ public class TestLoginBan {
 		root = FileSourceFactory.getDefaultFactory().createTempDirectory("lbB");
 		b = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
 		b.setMaildropRoot(root);
-		MailStoreSetup.setUp(root, "mx.b.test");
+		MailStoreSetup.setUp(root);
 		b.setHostname("mx.b.test");
 		b.setLoginBanFailures(3);
 		b.setLoginFailureDelay(0);

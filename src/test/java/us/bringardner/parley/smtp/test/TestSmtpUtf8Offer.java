@@ -45,7 +45,7 @@ public class TestSmtpUtf8Offer {
 		};
 		try {
 			s.setMaildropRoot(root);
-			MailStoreSetup.setUp(root, "mx.c.test");
+			MailStoreSetup.setUp(root);
 			s.setHostname("mx.c.test");
 			s.startAndWait(10000);
 			try (TestSmtpServer.Client c = new TestSmtpServer.Client(s.getLocalPort())) {

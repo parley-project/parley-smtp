@@ -20,7 +20,7 @@ Requires Java 11 or later. Depends on `parley-mail`, `parley-net`, `parley-iam` 
 > `us.bringardner.parley.smtp`, and `BjlDnsMxResolver` is now `ParleyDnsMxResolver`. The `JSmtp.*` and
 > `SmtpServer.*` properties are unchanged; `JSmtp.resolver` now takes `parley-dns` and
 > `parley-dns-iterative`, and still accepts the old `bjldns` and `bjldns-iterative`. In 2.0.0 every property
-> was renamed (`parley.mail.smtp.*`, `parley.mail.submission.*`, `parley.mail.root`): see the CHANGELOG.
+> was renamed (`parley.mail.smtp.*`, `parley.mail.submission.*`): see the CHANGELOG.
 
 ## Build
 
@@ -44,53 +44,32 @@ Tests run with a 64 MB heap, so message bodies must stay out of memory.
 
 Behind the sessions is `MailQueue` (package `us.bringardner.parley.smtp.queue`). It delivers mail locally, relays it to other servers and sends delivery status notifications.
 
+`SmtpServer` is a parley-net `ParleyServer`.
+
 ```java
-// once, by an administrator: the store's and the queue's own settings
-MailLocks.writeStoreSettings(rootFileSource, Sharing.HOST);   // two servers use the store
-Properties q = new Properties();
-q.setProperty("hostname", "mx.example.com");
-MailQueue.writeSettings(rootFileSource.getChild(SmtpServer.QUEUE_DIRECTORY), q);
+// once, by an administrator: the store's settings (POP3 and IMAP read them)
+MailLocks.writeStoreSettings(rootFileSource, Sharing.HOST);
 
 SmtpServer relay = new SmtpServer();               // port 25
 relay.setMaildropRoot(rootFileSource);             // the same root as POP3 and IMAP
 relay.setHostname("mx.example.com");
-relay.start();
+relay.startAndWait(30_000);                        // throws if it can't start
 
 SmtpServer submission = new SmtpServer(587, SmtpServer.SMTP_NAME, false, SmtpServer.SUBMISSION_PREFIX);   // port 587
 submission.setMaildropRoot(rootFileSource);        // the same queue: .smtp-queue under the root
 submission.setHostname("mx.example.com");
-submission.start();
+submission.startAndWait(30_000);
 
 relay.send(from, List.of(to), message);            // send mail from code
 ```
 
-Or from the command line: `java us.bringardner.parley.smtp.server.SmtpServer -Dparley.mail.root=/var/mail -Dparley.mail.smtp.hostname=mx.example.com -Dparley.mail.submission.hostname=mx.example.com`. This starts port 25, port 587 and, when it has a TLS key store, port 465 (submission with implicit TLS), each using the queue its settings name (by default the same one, `.smtp-queue` under the root).
+Or from the command line: `java us.bringardner.parley.smtp.server.SmtpServer -Dparley.mail.smtp.dataStore=/var/mail -Dparley.mail.smtp.hostname=mx.example.com`. This runs one server with parley-net's `ServerMain.service`: settings from the JVM's `-D` options, the command line and the file the server's settings name.
 
-`main` runs them with parley-net's `ServerMain.run`: settings from `parley-smtp.properties` in the
-settings folder (or the file `parley.mail.smtp.configFile` names), the JVM's `-D` options and the
-command line, as system properties. While they run, their stores are the JMX beans
-`us.bringardner.parley:type=MailStore,name=smtp`, `submission` and `submissions`. Running some of them,
-or SMTP with other servers in one process, is an application's job (see parley-mail's README;
-parley-mail-admin is an example).
+A program such as parley-server-admin installs it as a server type: it is listed in `META-INF/services/us.bringardner.parley.net.server.ParleyServer`, `getSettingDescriptors()` describes every setting and `applySettings` takes their values.
 
-Each server is written as if it were the only one: it reads only its own configuration, and nothing
-changes when it shares a process with other servers. A server opens the queue its settings name;
-servers given the same queue share it through the store's locks, exactly as servers in separate
-processes would (so the store's settings must say `sharing=host` or `cluster`). While a server runs,
-its queue is the JMX bean `us.bringardner.parley:type=MailQueue,name=<id>` (`smtp`, `submission`,
-`submissions`; `MailQueueMXBean`: the messages and their recipients, a message's content, flush,
-retry, delete, reload). `reload` makes the queue read the user registry's domains and their DKIM keys, and
-`dkim.headers`, again and use them at once, with no restart; a
-mail being received or delivered sees the old ones or the new ones, and if one can't be read, nothing
-changes and `reload` says why. Restart a server to make it read the queue's other settings again.
+Each server is written as if it were the only one: it reads only its own configuration. It claims its data store when it starts and releases it when it stops; servers that use the same store (and so the same queue) share it through the store's locks, in one process or several, when each one's `sharedStore` setting (default `host`) allows it. While a server runs, its queue is the JMX bean `us.bringardner.parley:type=MailQueue,name=<id>` (`MailQueueMXBean`: the messages and their recipients, a message's content, flush, retry, delete, reload). `reload` makes the queue read the user registry's domains and their DKIM keys again and use them at once, with no restart; a mail being received or delivered sees the old ones or the new ones, and if one can't be read, nothing changes and `reload` says why.
 
-**The queue carries its own settings**: `queue.properties` in the queue's directory (see
-"Queue settings" below), read by every server that uses the queue, so they can't disagree about
-how its mail is delivered. A queue without it isn't used and the server doesn't start: making it is
-an administrator's job (`MailQueue.writeSettings`). A secret it needs is never written in it: the
-smart host's `smartHost.password` names where the password is kept (`@keychain:parley/smarthost`, from
-parley-credentials-keychain; `@file:/etc/parley/smarthost.secret` on a server without a desktop
-keychain; or `@env:NAME`).
+**How mail is delivered** (the smart host, retries, DKIM sealing, DMARC reports ...) is in each server's own settings, see "Delivery settings" below. Servers that share a queue should be given the same ones, since whichever delivers a message uses its own. A `queue.properties` file in the queue's folder is no longer read (a warning says so). The smart host's `smartHost.password` names where the password is kept (`@keychain:parley/smarthost`, from parley-credentials-keychain; `@file:/etc/parley/smarthost.secret` on a server without a desktop keychain; or `@env:NAME`), never the password.
 
 ### Protocol support
 
@@ -165,7 +144,7 @@ log in and there are no local users; AUTH with no registry is a configuration er
 
 - **Safe before 250:** accepted mail is written to `<root>/.smtp-queue` (an `.eml` and an `.env` file per message) before the server replies 250. It survives a restart.
 - **Local delivery** goes into the user's INBOX, the same maildrop POP3 and IMAP use. It adds `Return-Path` and `Delivered-To`. IMAP sessions in the same process see the new message at once.
-- **History:** the queue writes every event (queued, delivered, deferred, failed, expanded, completed, deleted) as a JSON line to `<root>/.smtp-history/smtp-YYYY-MM-DD.jsonl` (`QueueHistory`; the queue settings `historyDirectory`, `historyDays`, default 30, and `history=false` to turn it off). The folder is on the mail root's file system (any FileSource), and each line is appended and the file closed again, so servers in several processes sharing a queue write the same files. The queue forgets a message once it is done; the history keeps what happened.
+- **History:** the queue writes every event (queued, delivered, deferred, failed, expanded, completed, deleted) as a JSON line to `<root>/.smtp-history/smtp-YYYY-MM-DD.jsonl` (`QueueHistory`; the delivery settings `historyDirectory`, `historyDays`, default 30, and `history=false` to turn it off). The folder is on the mail root's file system (any FileSource), and each line is appended and the file closed again, so servers in several processes sharing a queue write the same files. The queue forgets a message once it is done; the history keeps what happened.
 - **Aliases and forwarding** are attributes in the user registry, so they go when the user goes. A user or group has an alias with the attribute `alias.NAME=true` (`alias.sales=true`; NAME is a lower-case local part or a full address, `alias.info@example.org=true`); the alias's members are the users that have it, or a group's members when the group has it, and are looked up as they are asked for, so a change is seen at once. A user's `forward` attribute (`forward=a@example.org;b@example.org`) sends a copy of the user's mail to each address; the user's mailbox keeps it too. An alias can name another alias or a remote address. Alias loops are stopped. The queue's old `aliases` setting is no longer read.
 - **Several domains (virtual domains):** make each one a domain in the user registry (a `domain: example.com` line in a user file, or parley-mail-admin's Domains page); the queue's `domains` setting is no longer read. An alias or user can belong to one domain: an alias line `sales@example.com: tony@example.com`, or a user named `tony@example.com` (give it the `maildrop` attribute, e.g. `example.com/tony`, to choose its directory). One without a domain gets mail for every local domain. Aliases are looked up before users (so an alias needs no user lookup), and the full address before the local part. Members of an alias without `@` take the alias's domain.
 - **Queue events and administration:** `MailQueue.addQueueListener` reports each message queued, each delivery attempt (DELIVERED, DEFERRED, FAILED, EXPANDED) and each message leaving the queue, so an application can keep a history. `getEntry`, `getContent`, `retry(id)`, `flush()` and `delete(id)` let an administrator look at and act on the messages waiting.
@@ -178,7 +157,7 @@ log in and there are no local users; AUTH with no registry is a configuration er
     - Any other `MxResolver` can be set with `getDeliveryConfig().setResolver(...)`.
   - It tries hosts in order of preference, with opportunistic STARTTLS.
   - It uses SIZE, 8BITMIME, SMTPUTF8, CHUNKING/BINARYMIME and DSN when the message needs them. A message needing SMTPUTF8 is returned (5.6.7) by a server without it, as RFC 6531 requires.
-- **Smart host:** set the queue settings `smartHost=host` and `smartHost.port` (default 587), with `smartHost.user`/`smartHost.password`, to send all outgoing mail through your provider. Many home and cloud networks block outgoing port 25. The smart host requires TLS with a valid certificate (`smartHost.tls`).
+- **Smart host:** set `smartHost=host` and `smartHost.port` (default 587), with `smartHost.user`/`smartHost.password`, to send all outgoing mail through your provider. Many home and cloud networks block outgoing port 25. The smart host requires TLS with a valid certificate (`smartHost.tls`).
 - **Retries:** temporary failures are retried on `retry` (durations, default `1m,5m,15m,30m,1h,2h`).
   - The sender gets a "delayed" notice after `delayWarning` (default `4h`).
   - The message is returned after `maxAge` (default `5d`).
@@ -284,7 +263,7 @@ Domains ask for reports with `rua=` (aggregate) and `ruf=` (failure) in their DM
   - At most `dmarc.maxFailureReportsPerHour` (default 10) per domain. Never sent about a message that is itself a report.
 - **Report addresses:** only `mailto:` URIs are supported, and their size limits (`!10m`) are honoured. An address outside the policy domain's organization is used only if its domain agrees to take the reports (a `v=DMARC1` TXT record at `<policy domain>._report._dmarc.<report domain>`, section 7.1).
 - **Several servers:** on a shared store (`sharing=host` or `cluster`), each server stores its evaluations in logs of its own, under the store's "logs" lock (held shared while storing, exclusive while a flush takes the logs). One server sends at a time (the "send" lock; a server that finds it taken leaves the work to the holder), and each domain still gets one report with every server's evaluations. `.last-sent` keeps the servers' timers to about one sending per interval between them. The failure-report rate limit is counted per server.
-- **Sending:** reports go out through the queue from `dmarc.reportEmail`. They are DKIM-signed if a key fits that domain. `dmarc.reportOrgName` names the reporter. Both are queue settings, and required when reports are on (they aren't taken from the host name).
+- **Sending:** reports go out through the queue from `dmarc.reportEmail`. They are DKIM-signed if a key fits that domain. `dmarc.reportOrgName` names the reporter. Both are delivery settings, and required when reports are on (they aren't taken from the host name).
 
 ### ARC (RFC 8617)
 
@@ -293,9 +272,9 @@ Forwarding (an alias with members at other servers, a mailing list) breaks SPF, 
 - **Validating:** for mail from other servers, the chain is checked: its structure, the newest ARC-Message-Signature and every ARC-Seal. The result goes in Authentication-Results, e.g. `arc=pass (as[2].d=lists.example.org as[1].d=example.com) smtp.remote-ip=192.0.2.1`; `arc=fail` comes with a `reason=`. Keys are found the same way as DKIM keys.
 - **Trusted sealers:** with `parley.mail.smtp.dmarc.enforce=true`, mail that fails DMARC is still delivered normally when its chain passes and the newest seal is from a domain in `arc.trustedSealers` (organizational domains compared), as in section 7.2. The DMARC aggregate report marks this as `local_policy` with a comment naming the seals and the first hop's IP address (section 7.2.2).
 - **Sealing:** when mail received from another server is forwarded to another server, an ARC set is added before it goes, once per message. The ARC-Authentication-Results copy our Authentication-Results, and the seal's `cv=` is our `arc=` result. Mail from our own users is DKIM-signed instead.
-- **Keys:** sets are sealed with the DKIM key of the domain `arc.domain` (a queue setting; without one, nothing is sealed), or of its closest parent domain: a key for `example.com` seals for `mx.example.com`. ARC defines only `rsa-sha256`, so an Ed25519 key doesn't seal; with no RSA key that fits, nothing is sealed.
+- **Keys:** sets are sealed with the DKIM key of the domain `arc.domain` (without one, nothing is sealed), or of its closest parent domain: a key for `example.com` seals for `mx.example.com`. ARC defines only `rsa-sha256`, so an Ed25519 key doesn't seal; with no RSA key that fits, nothing is sealed.
 - **Format:** tags are written in sorted order and long `b=` values in lines of 72 characters, like dkimpy, so the sets are byte-for-byte those of the reference implementation.
-- **Turning it off:** set the server's `parley.mail.smtp.arc.verify=false`, or the queue's `arc.seal=false`.
+- **Turning it off:** set the server's `parley.mail.smtp.arc.verify=false`, or its `arc.seal=false`.
 
 ### Configuration
 
@@ -310,7 +289,8 @@ There is no fallback from one prefix to another, and no setting is taken from an
 |---|---|---|
 | `parley.mail.smtp.port` | 25 | Relay (MX) port (`smtp`) |
 | `parley.mail.submission.port` / `parley.mail.submissions.port` | 587 / 465 | Submission ports (`submission`, `submissions`); 465 uses implicit TLS and needs a key store. Which servers run is what `parley.servers` lists |
-| `parley.mail.root` | (required) | Maildrop root, shared with POP3 and IMAP; the store has its own settings (see parley-mail) |
+| `parley.mail.smtp.dataStore` | (required) | The mail root, shared with POP3 and IMAP: a path or a `filesource:` URL |
+| `parley.mail.smtp.sharedStore` | `host` | Who else may use the data store: `off`, `host` or `cluster` |
 | `parley.mail.smtp.hostname` | (required) | Name in this server's greeting and Received headers |
 | `parley.mail.smtp.queue` | `.smtp-queue` | This server's queue: a directory under the maildrop root |
 | `parley.mail.smtp.relayNetworks` | none | Networks that may relay without AUTH, e.g. `127.0.0.1/32,10.0.0.0/8` |
@@ -336,19 +316,18 @@ There is no fallback from one prefix to another, and no setting is taken from an
 A server's behavior never depends on its port or on its prefix's name: only on the settings it is given
 (`new SmtpServer(port, name, secure, prefix)` says which prefix it reads).
 
-#### Queue settings
+#### Delivery settings
 
-In `queue.properties` in the queue's directory, without a prefix:
+Under the server's prefix (`parley.mail.smtp.smartHost`):
 
-| Queue setting | Default | Meaning |
+| Setting | Default | Meaning |
 |---|---|---|
-| `hostname` | (required) | The name the queue gives other servers (EHLO) and uses in notifications |
 | `postmaster` | `postmaster` | The user who receives postmaster mail |
 | `smartHost`, `smartHost.port`, `smartHost.user`, `smartHost.password`, `smartHost.tls` | none, 587, none, none, `required` | Smart host (the host only: its port is `smartHost.port`); `smartHost.password` names where the password is kept (`@keychain:...`, `@file:...`, `@env:...`), never the password, and is resolved as SMTP's (`parley.credentials.smtp.*`) |
 | `smartHost.auth` | none (AUTH PLAIN) | Comma separated SASL mechanisms for the smart host, best first, e.g. `SCRAM-SHA-256,PLAIN`. With SCRAM the password is not sent, and the smart host must prove it knows it. |
 | `resolver`, `dnsServers` | `jdk`; for `parley-dns`, the root servers | MX resolver: `jdk`, `parley-dns` or `parley-dns-iterative` (the older `bjldns` names still work); DNS servers for `parley-dns`. The checks of incoming mail use the same DNS servers. |
-| `dnsCache.maxEntries`, `dnsCache.share` | parley-dns's default size (10,000), none | With `parley-dns` and `dnsServers`: the answers of the DNS servers are kept for as long as their records' lifetimes allow. `dnsCache.maxEntries=0` turns the cache off. Servers that name the same `dnsCache.share` (and ask the same DNS servers, in the same order, on the same port) use one cache; without a name each server's cache is its own. Each SMTP server can also set them under its own prefix (`parley.mail.submission.dnsCache.maxEntries`), which wins over the queue's; the submission servers take the relay's (`parley.mail.smtp.*`) when they have none. |
-| `mxCache.maxEntries`, `mxCache.expireAfter`, `mxCache.notFoundExpireAfter`, `mxCache.share` | 10,000, `5m`, `1m`, none | With the JDK resolver (`resolver` not set or `jdk`): the MX records of a domain are kept for `expireAfter` (the JDK's DNS provider gives no record lifetimes) and a domain that doesn't exist for the shorter `notFoundExpireAfter`; a timeout or server failure is never kept. `mxCache.maxEntries=0` turns the cache off. Servers that name the same `mxCache.share` use one cache; without a name each server's cache is its own. Each SMTP server can also set them under its own prefix (`parley.mail.submission.mxCache.maxEntries`), which wins over the queue's; the submission servers take the relay's (`parley.mail.smtp.*`) when they have none. |
+| `dnsCache.maxEntries`, `dnsCache.share` | parley-dns's default size (10,000), none | With `parley-dns` and `dnsServers`: the answers of the DNS servers are kept for as long as their records' lifetimes allow. `dnsCache.maxEntries=0` turns the cache off. Servers that name the same `dnsCache.share` (and ask the same DNS servers, in the same order, on the same port) use one cache; without a name each server's cache is its own. |
+| `mxCache.maxEntries`, `mxCache.expireAfter`, `mxCache.notFoundExpireAfter`, `mxCache.share` | 10,000, `5m`, `1m`, none | With the JDK resolver (`resolver` not set or `jdk`): the MX records of a domain are kept for `expireAfter` (the JDK's DNS provider gives no record lifetimes) and a domain that doesn't exist for the shorter `notFoundExpireAfter`; a timeout or server failure is never kept. `mxCache.maxEntries=0` turns the cache off. Servers that name the same `mxCache.share` use one cache; without a name each server's cache is its own. |
 | `preferIpv6` | false | With `parley-dns`: try mail hosts' IPv6 addresses before IPv4 (every host's addresses of both families are tried either way) |
 | `tls` | `opportunistic` | STARTTLS to MX hosts: `none`, `opportunistic` or `required` |
 | `remotePort` | 25 | The port of other mail servers |
@@ -364,7 +343,7 @@ In `queue.properties` in the queue's directory, without a prefix:
 
 ### Not included
 
-- **Spam filtering:** DKIM, SPF, DMARC (with reports) and ARC are supported, and a spam scanner can be plugged in (the SMTP server's `spam.*` settings: `none`, `rspamd` or `spamassassin`, found at run time, or your own `SpamProvider` listed in a services file; off by default, with a per-domain override in the queue's `spam.domains`). The scanner itself (rspamd, spamd) is a separate program. DMARC reports only go to `mailto:` addresses.
+- **Spam filtering:** DKIM, SPF, DMARC (with reports) and ARC are supported, and a spam scanner can be plugged in (the SMTP server's `spam.*` settings: `none`, `rspamd` or `spamassassin`, found at run time, or your own `SpamProvider` listed in a services file; off by default, with a per-domain override in `spam.domains`). The scanner itself (rspamd, spamd) is a separate program. DMARC reports only go to `mailto:` addresses.
 - **Optional extensions:** REQUIRETLS, MT-PRIORITY and DELIVERBY aren't implemented.
 
 ### Testing

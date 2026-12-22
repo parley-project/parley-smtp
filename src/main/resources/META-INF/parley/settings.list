@@ -1,6 +1,5 @@
 # The settings parley-smtp reads, for the mail servers' start-up check
 # (format: parley-net's KnownSettings). Add a name here when code here starts reading it.
-# The queue's settings are in its own queue.properties, not here.
 
 prefix parley.mail.smtp
 prefix parley.mail.submission
@@ -49,6 +48,38 @@ parley.mail.{smtp,submission,submissions}.rate.userRecipientsPerMinute
 
 # the spam provider and its own settings (providers are plugins: their names aren't known here)
 parley.mail.{smtp,submission,submissions}.spam.**
+
+# how the queue delivers, signs and reports
+parley.mail.{smtp,submission,submissions}.arc.domain
+parley.mail.{smtp,submission,submissions}.arc.seal
+parley.mail.{smtp,submission,submissions}.arc.trustedSealers
+parley.mail.{smtp,submission,submissions}.delayWarning
+parley.mail.{smtp,submission,submissions}.dkim.headers
+parley.mail.{smtp,submission,submissions}.dmarc.aggregateReports
+parley.mail.{smtp,submission,submissions}.dmarc.failureReports
+parley.mail.{smtp,submission,submissions}.dmarc.maxFailureReportsPerHour
+parley.mail.{smtp,submission,submissions}.dmarc.reportEmail
+parley.mail.{smtp,submission,submissions}.dmarc.reportInterval
+parley.mail.{smtp,submission,submissions}.dmarc.reportOrgName
+parley.mail.{smtp,submission,submissions}.dnsServers
+parley.mail.{smtp,submission,submissions}.history
+parley.mail.{smtp,submission,submissions}.historyDays
+parley.mail.{smtp,submission,submissions}.historyDirectory
+parley.mail.{smtp,submission,submissions}.historyFileSource
+parley.mail.{smtp,submission,submissions}.maxAge
+parley.mail.{smtp,submission,submissions}.postmaster
+parley.mail.{smtp,submission,submissions}.preferIpv6
+parley.mail.{smtp,submission,submissions}.remotePort
+parley.mail.{smtp,submission,submissions}.resolver
+parley.mail.{smtp,submission,submissions}.retry
+parley.mail.{smtp,submission,submissions}.smartHost
+parley.mail.{smtp,submission,submissions}.smartHost.auth
+parley.mail.{smtp,submission,submissions}.smartHost.password
+parley.mail.{smtp,submission,submissions}.smartHost.port
+parley.mail.{smtp,submission,submissions}.smartHost.tls
+parley.mail.{smtp,submission,submissions}.smartHost.user
+parley.mail.{smtp,submission,submissions}.tls
+parley.mail.{smtp,submission,submissions}.workers
 
 # smtps, the relay with implicit TLS, was dropped in 2.0.0
 renamed parley.mail.smtps.port parley.mail.submissions.port

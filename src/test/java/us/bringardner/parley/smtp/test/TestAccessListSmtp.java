@@ -50,7 +50,7 @@ public class TestAccessListSmtp {
 		root = FileSourceFactory.getDefaultFactory().createTempDirectory("alB");
 		b = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
 		b.setMaildropRoot(root);
-		MailStoreSetup.setUp(root, "mx.b.test");
+		MailStoreSetup.setUp(root);
 		b.setHostname("mx.b.test");
 		b.startAndWait(10000);
 	}

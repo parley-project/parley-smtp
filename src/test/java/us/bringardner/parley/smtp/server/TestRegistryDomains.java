@@ -38,7 +38,7 @@ public class TestRegistryDomains {
 		savedRoot = System.getProperty("parley.mail.smtp.dataStore");
 		System.setProperty("parley.mail.smtp.dataStore", new File(dir, "mail").getPath());
 		mail = FileSourceFactory.getDefaultFactory().createFileSource(new File(dir, "mail").getPath());
-		MailStoreSetup.setUp(mail, "mx.localhost");
+		MailStoreSetup.setUp(mail);
 		File users = new File(dir, "users.txt");
 		Files.write(users.toPath(), "root , pw , admin\ndomain: a.test\n".getBytes(StandardCharsets.UTF_8));
 		registry = new FileUserRegistry();
@@ -70,9 +70,7 @@ public class TestRegistryDomains {
 
 	@Test
 	public void theQueuesDomainsSettingIsNotRead() throws Exception {
-		java.util.Properties q = MailQueue.readSettings(mail.getChild(SmtpServer.QUEUE_DIRECTORY));
-		q.setProperty("domains", "old.test");
-		MailQueue.writeSettings(mail.getChild(SmtpServer.QUEUE_DIRECTORY), q);
+		writeQueueFile(mail, "domains=old.test\n");
 		assertFalse(server.getQueue().getConfig().isLocalDomain("old.test"));
 		assertTrue(server.getQueue().getConfig().isLocalDomain("a.test"));
 	}
@@ -86,5 +84,14 @@ public class TestRegistryDomains {
 		assertTrue(queue.getConfig().isLocalDomain("b.test"));
 		assertFalse(queue.getConfig().isLocalDomain("a.test"));
 		assertEquals(1, queue.getConfig().getLocalDomains().size());
+	}
+
+	/** A queue.properties left in the queue's folder, which is not read */
+	private static void writeQueueFile(FileSource mail, String text) throws Exception {
+		FileSource q = mail.getChild(SmtpServer.QUEUE_DIRECTORY);
+		q.mkdirs();
+		try (java.io.OutputStream out = q.getChild(MailQueue.SETTINGS_FILE).getOutputStream()) {
+			out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		}
 	}
 }

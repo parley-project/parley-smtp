@@ -2,6 +2,16 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-22: SmtpServer runs on ParleyServer)
+
+- **`SmtpServer` extends parley-net's `ParleyServer`**, not parley-mail's `AbstractMailServer`, and is listed as a server type, so parley-server-admin can install it. `getSettingDescriptors()` describes every setting.
+- **The mail root is the `dataStore` setting.** `parley.mail.root` (`ROOT_PROP`) is gone. The server claims the store when it starts, with parley-net's `StoreLocks`; its `sharedStore` setting (default `host`) says who else may use it. The store's `.parley-store.properties` is not read by SMTP.
+- **No shared fallbacks:** `parley.mail.*` for all the mail servers, the `parley.mail.tls.*` key store and `parley-mail.properties` are not read. Set each server's settings under its own prefix.
+- **The queue's settings are the server's.** `queue.properties` is not read (a warning says so) and `MailQueue.readSettings` and `writeSettings` are gone. Set `smartHost`, `retry`, `resolver` and the rest under each server's prefix.
+- **`start()` doesn't throw when the server can't start:** use `startAndWait` or `getStartupError()`.
+- The mail store's JMX bean is gone. The queue's stays.
+- A banned address is closed without a reply (parley-core's `HubAdmission.BANNED`), not with a `421`.
+
 ### Fixed (2026-12-22: a process without a UTF-8 locale, and delivery errors)
 
 - **SMTPUTF8 is offered only where a non-ASCII mailbox can be stored.** With the mail store on local files and a file name character set that can't write every name (no UTF-8 locale), EHLO leaves it out, `MAIL ... SMTPUTF8` is refused with `555 5.5.4`, and the server logs a warning. This includes relaying to non-ASCII addresses. A database store is not affected. (`SmtpServer.isSmtpUtf8Available()`, `canStoreAnyName`.)

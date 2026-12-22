@@ -61,7 +61,7 @@ public class TestSharedHostname {
 		}
 		System.setProperty("parley.mail.smtp.dataStore", new File(dir, "mail").getPath());
 		FileSource mail = FileSourceFactory.getDefaultFactory().createFileSource(new File(dir, "mail").getPath());
-		MailStoreSetup.setUp(mail, "mx.localhost");
+		MailStoreSetup.setUp(mail);
 	}
 
 	@AfterEach
@@ -100,24 +100,6 @@ public class TestSharedHostname {
 		assertEquals("subs.example.test", new SmtpServer(0, "t", false, SmtpServer.SUBMISSIONS_PREFIX).getHostname());
 		assertEquals("subs.example.test", new SmtpServer(0, "t", true, SmtpServer.SUBMISSIONS_PREFIX).getHostname());
 		assertNull(new SmtpServer(0, "t", true).getHostname(), "the same port and TLS, another prefix, another server");
-	}
-
-	@Test
-	public void theQueuesHostnameIsNotRead() throws Exception {
-		// MailStoreSetup gave the queue "mx.localhost"
-		System.setProperty("parley.mail.smtp.hostname", "mx2.example.test");
-		SmtpServer s = new SmtpServer(0, "t", false);
-		assertEquals("mx2.example.test", s.getQueue().getConfig().getHostname());
-	}
-
-	@Test
-	public void aQueueWithoutAHostnameIsFine() throws Exception {
-		FileSource mail = FileSourceFactory.getDefaultFactory().createFileSource(new File(dir, "mail").getPath());
-		java.util.Properties q = new java.util.Properties();
-		us.bringardner.parley.smtp.queue.MailQueue.writeSettings(mail.getChild(SmtpServer.QUEUE_DIRECTORY), q);
-		System.setProperty("parley.mail.smtp.hostname", "mx2.example.test");
-		SmtpServer s = new SmtpServer(0, "t", false);
-		assertEquals("mx2.example.test", s.getQueue().getConfig().getHostname());
 	}
 
 	@Test

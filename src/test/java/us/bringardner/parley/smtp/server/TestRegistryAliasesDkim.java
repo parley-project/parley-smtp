@@ -10,7 +10,6 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
-import java.util.Properties;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,7 +53,7 @@ public class TestRegistryAliasesDkim {
 		savedRoot = System.getProperty("parley.mail.smtp.dataStore");
 		System.setProperty("parley.mail.smtp.dataStore", new File(dir, "mail").getPath());
 		mail = FileSourceFactory.getDefaultFactory().createFileSource(new File(dir, "mail").getPath());
-		MailStoreSetup.setUp(mail, "mx.localhost");
+		MailStoreSetup.setUp(mail);
 		File users = new File(dir, "users.txt");
 		String text = "root , pw , admin\n"
 				+ "tony , pw , , alias.sales=true|alias.info@a.test=true|forward=out@elsewhere.test;copy@elsewhere.test\n"
@@ -163,11 +162,11 @@ public class TestRegistryAliasesDkim {
 		FileSource q = mail.getChild(SmtpServer.QUEUE_DIRECTORY);
 		File aliases = new File(dir, "aliases.txt");
 		Files.write(aliases.toPath(), "old: tony\n".getBytes(StandardCharsets.UTF_8));
-		Properties p = MailQueue.readSettings(q);
-		p.setProperty("aliases", aliases.getPath());
-		p.setProperty("dkim.keys", "b.test:old:" + key("b.pem").getPath());
-		p.setProperty("dkim.shared", "b.test");
-		MailQueue.writeSettings(q, p);
+		q.mkdirs();
+		try (java.io.OutputStream out = q.getChild(MailQueue.SETTINGS_FILE).getOutputStream()) {
+			out.write(("aliases=" + aliases.getPath() + "\ndkim.keys=b.test:old:" + key("b.pem").getPath() + "\ndkim.shared=b.test\n")
+					.getBytes(StandardCharsets.UTF_8));
+		}
 		server.getQueue().reload();
 		assertNull(delivery().find(new MailAddress("old", "a.test")));
 		assertEquals("a.test", server.getQueue().getConfig().getDkim().getShared());
