@@ -108,7 +108,6 @@ final class SmtpSettings {
 		number(MAIL, "maxMessageSize", SmtpServer.DEFAULT_MAX_MESSAGE_SIZE, "Largest message", "In bytes.");
 		number(MAIL, "maxRecipients", 100, "Most recipients", "Recipients of one message.");
 		number(MAIL, "maxHops", 100, "Most hops", "A message with more Received headers than this is refused as a mail loop.");
-		time(MAIL, "timeout", 5 * 60 * 1000, "Idle timeout", "A connection that sends nothing for this long is closed (at least 5 minutes by RFC 5321).");
 		number(MAIL, "maxNonMailCommands", SmtpServer.DEFAULT_MAX_NON_MAIL_COMMANDS, "Most commands without mail",
 				"A connection that sends more NOOP, RSET or VRFY than this since its last MAIL is closed. 0: no limit.");
 		list(MAIL, "relayNetworks", "", "Relay networks",

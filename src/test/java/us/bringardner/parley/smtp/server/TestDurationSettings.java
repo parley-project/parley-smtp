@@ -25,13 +25,13 @@ import us.bringardner.parley.logging.testing.ErrorsExpected;
 
 /**
  * 2.0.0's settings with a unit in the value, not the name (To-Do 2.19): maxAge,
- * delayWarning, retry and dmarc.reportInterval, the server's timeout and pregreet.delay; and the
+ * delayWarning, retry and dmarc.reportInterval, the server's maxIdleTime and pregreet.delay; and the
  * smart host as smartHost.* (was relayHost...).
  */
 @ErrorsExpected
 public class TestDurationSettings {
 
-	private static final String[] CLEARED = { "parley.mail.smtp.dataStore", "parley.mail.smtp.hostname", "parley.mail.smtp.timeout",
+	private static final String[] CLEARED = { "parley.mail.smtp.dataStore", "parley.mail.smtp.hostname", "parley.mail.smtp.maxIdleTime",
 			"parley.mail.smtp.pregreet.delay", "parley.mail.smtp.spam.timeout" };
 
 	@TempDir
@@ -137,7 +137,7 @@ public class TestDurationSettings {
 
 	@Test
 	public void theServersTimesAreDurations() throws Exception {
-		System.setProperty("parley.mail.smtp.timeout", "2m");
+		System.setProperty("parley.mail.smtp.maxIdleTime", "2m");
 		System.setProperty("parley.mail.smtp.pregreet.delay", "3s");
 		System.setProperty("parley.mail.smtp.spam.timeout", "750ms");
 		SmtpServer s = new SmtpServer(0, SmtpServer.SMTP_NAME, false);

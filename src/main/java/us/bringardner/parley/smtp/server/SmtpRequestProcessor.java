@@ -528,7 +528,7 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 				}
 			}
 		});
-		// keep waiting for the client unless stopped or idle for too long (the server's limit, set from timeout)
+		// keep waiting for the client unless stopped or idle for too long (the server's maxIdleTime)
 		in.setKeepWaiting(() -> !stopping && running && !isIdleTooLong());
 		// the session's output lock is held from the first reply written to the buffer to its flush
 		out = new us.bringardner.parley.net.server.SessionOutputStream(new BufferedOutputStream(new FilterOutputStream(rawOut) {

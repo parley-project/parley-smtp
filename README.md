@@ -298,7 +298,7 @@ There is no fallback from one prefix to another, and no setting is taken from an
 | `parley.mail.smtp.maxNonMailCommands` | 20 | NOOP, RSET and VRFY allowed since the last MAIL |
 | `parley.mail.smtp.maxMessageSize` | 52428800 | SIZE limit |
 | `parley.mail.smtp.maxRecipients` | 100 | Recipients per message |
-| `parley.mail.smtp.timeout` | `5m` | Idle session timeout, a duration (RFC 5321 requires at least 5 minutes) |
+| `parley.mail.smtp.maxIdleTime` | `5m` | How long a session may send nothing before it is closed, a duration (RFC 5321 requires at least 5 minutes) |
 | `parley.mail.smtp.maxHops` | 100 | Received headers allowed before a message counts as a loop |
 | `parley.mail.smtp.rate.userMessagesPerMinute`, `parley.mail.smtp.rate.userRecipientsPerMinute` | 30, 100 | The MAIL and RCPT commands one logged-in user may send in a minute (450 4.7.1 over it; 0: no limit). Counted by user name, whatever the client address, for this server only |
 | `parley.mail.smtp.rate.userMessagesPerDay`, `parley.mail.smtp.rate.userRecipientsPerDay` | 1000, 2000 | The same in 24 hours |

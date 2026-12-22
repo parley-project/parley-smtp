@@ -64,7 +64,7 @@ import us.bringardner.parley.smtp.spf.Spf;
  * <p>
  * Its own settings are {@code hostname} (required: the greeting and Received
  * headers), {@code requireTls}, {@code relayNetworks}, {@code maxMessageSize}, {@code maxRecipients},
- * {@code timeout}, {@code maxHops}, {@code maxNonMailCommands}, the checks of incoming mail ({@code dkim.verify},
+ * {@code maxIdleTime}, {@code maxHops}, {@code maxNonMailCommands}, the checks of incoming mail ({@code dkim.verify},
  * {@code spf.check}, {@code spf.rejectFail}, {@code dmarc.check}, {@code dmarc.enforce},
  * {@code dmarc.publicSuffixList}, {@code arc.verify}), the checks of the client before any mail
  * ({@code dnsbl.zones}, {@code rdns.require}, {@code helo.check}, {@code pregreet.delay},
@@ -114,7 +114,8 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	private volatile String hostname;
 	private volatile long maxMessageSize = DEFAULT_MAX_MESSAGE_SIZE;
 	private volatile int maxRecipients = 100;
-	private volatile int timeout = 5 * 60 * 1000;
+	/** RFC 5321 4.5.3.2.7: a server waits at least this long for the next command */
+	private static final long DEFAULT_IDLE_TIME = 5 * 60 * 1000;
 	private volatile int maxHops = 100;
 	private volatile int maxNonMailCommands = DEFAULT_MAX_NON_MAIL_COMMANDS;
 	/** The most messages (MAIL commands) a logged-in user may send in a minute; 0: no limit. */
@@ -206,6 +207,11 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	}
 
 
+
+	@Override
+	protected long getDefaultMaxIdleTime() {
+		return DEFAULT_IDLE_TIME;
+	}
 
 	@Override
 	protected String getSharedSettingsFileName() {
@@ -310,8 +316,6 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	@Override
 	public java.util.List<SettingDescriptor> getSettingDescriptors() {
 		java.util.List<SettingDescriptor> ret = super.getSettingDescriptors();
-		// the idle time is SMTP's timeout setting
-		ret.removeIf(d -> d.getKey().equals(PROPERTY_MAX_IDLE_TIME));
 		ret.addAll(storeSharingDescriptors());
 		ret.addAll(SmtpSettings.descriptors(this::setting, this::give));
 		return ret;
@@ -380,9 +384,6 @@ public class SmtpServer extends ParleyServer implements SMTP {
 		hostname = setting("hostname"); // required: start() says so
 		maxMessageSize = setting("maxMessageSize", DEFAULT_MAX_MESSAGE_SIZE);
 		maxRecipients = setting("maxRecipients", 100);
-		timeout = us.bringardner.parley.core.util.Durations.toIntMillis(durationSetting("timeout", 5 * 60 * 1000));
-		// the session loop closes a session idle for this long (AbstractCommandProcessor.isIdleTooLong)
-		setMaxIdleTime(timeout);
 		maxHops = setting("maxHops", 100);
 		maxNonMailCommands = Math.max(0, setting("maxNonMailCommands", DEFAULT_MAX_NON_MAIL_COMMANDS));
 		String networks = setting("relayNetworks");
@@ -1316,12 +1317,11 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	}
 
 	public int getTimeout() {
-		return timeout;
+		return Math.toIntExact(Math.min(getMaxIdleTime(), Integer.MAX_VALUE));
 	}
 
 	/** Close sessions that send nothing for this long (RFC 5321 section 4.5.3.2.7: at least 5 minutes). */
 	public void setTimeout(int timeout) {
-		this.timeout = timeout;
 		setMaxIdleTime(timeout);
 	}
 

@@ -6,6 +6,7 @@
 
 - **`SmtpServer` extends parley-net's `ParleyServer`**, not parley-mail's `AbstractMailServer`, and is listed as a server type, so parley-server-admin can install it. `getSettingDescriptors()` describes every setting.
 - **The mail root is the `dataStore` setting.** `parley.mail.root` (`ROOT_PROP`) is gone. The server claims the store when it starts, with parley-net's `StoreLocks`; its `sharedStore` setting (default `host`) says who else may use it. The store's `.parley-store.properties` is not read by SMTP.
+- **The idle time is `maxIdleTime`**, the setting every Parley server has, in place of `timeout`; the default is still 5 minutes.
 - **Shared settings:** `dataStore`, `sharedStore`, `hostname`, `keyStoreName`, `keyStorePassword` and `keyStoreType` can be set once for all the mail servers as `parley.mail.<name>`, in `parley-mail.properties` or wherever settings are read; a server's own value wins. No other name falls back to `parley.mail.*`, and the `parley.mail.tls.*` key store is not read.
 - **The queue's settings are the server's.** `queue.properties` is not read (a warning says so) and `MailQueue.readSettings` and `writeSettings` are gone. Set `smartHost`, `retry`, `resolver` and the rest under each server's prefix.
 - **`start()` doesn't throw when the server can't start:** use `startAndWait` or `getStartupError()`.

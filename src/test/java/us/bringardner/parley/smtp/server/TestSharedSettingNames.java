@@ -87,6 +87,11 @@ public class TestSharedSettingNames {
 	}
 
 	@Test
+	public void theIdleTimeIsFiveMinutesUnlessSet() {
+		assertEquals(5 * 60_000, new SmtpServer().getMaxIdleTime());
+	}
+
+	@Test
 	public void noOtherNameFallsBack() {
 		System.setProperty("parley.mail.maxRecipients", "7");
 

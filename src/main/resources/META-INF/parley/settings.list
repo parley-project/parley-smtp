@@ -13,7 +13,6 @@ parley.mail.{dataStore,sharedStore,hostname,keyStoreName,keyStorePassword,keySto
 # each SMTP server's (SmtpServer)
 parley.mail.{smtp,submission,submissions}.hostname
 parley.mail.{smtp,submission,submissions}.queue
-parley.mail.{smtp,submission,submissions}.timeout
 parley.mail.{smtp,submission,submissions}.maxHops
 parley.mail.{smtp,submission,submissions}.maxMessageSize
 parley.mail.{smtp,submission,submissions}.maxNonMailCommands
@@ -94,3 +93,6 @@ renamed parley.mail.submissions.pregreet.millis parley.mail.submissions.pregreet
 renamed parley.mail.smtp.spam.timeoutMillis parley.mail.smtp.spam.timeout
 renamed parley.mail.submission.spam.timeoutMillis parley.mail.submission.spam.timeout
 renamed parley.mail.submissions.spam.timeoutMillis parley.mail.submissions.spam.timeout
+renamed parley.mail.smtp.timeout parley.mail.smtp.maxIdleTime
+renamed parley.mail.submission.timeout parley.mail.submission.maxIdleTime
+renamed parley.mail.submissions.timeout parley.mail.submissions.maxIdleTime

@@ -65,7 +65,7 @@ public class TestSettingDescriptors {
 	@Test
 	public void appliedValuesReachTheServerAndItsQueue() {
 		SmtpServer s = new SmtpServer(0, SmtpServer.SMTP_NAME, false);
-		s.applySettings(values(s, "timeout", "7m", "requireTls", "true", "maxAge", "2d", "smartHost", "smtp.provider.example",
+		s.applySettings(values(s, "maxIdleTime", "7m", "requireTls", "true", "maxAge", "2d", "smartHost", "smtp.provider.example",
 				"smartHost.port", "2525"));
 		assertEquals(7 * 60_000, s.getTimeout());
 		assertTrue(s.isRequireTls());
