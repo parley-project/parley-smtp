@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Locale;
 
 import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingSections;
+import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.util.AddressMatcher;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.FileSourceFactory;
@@ -316,9 +318,23 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	@Override
 	public java.util.List<SettingDescriptor> getSettingDescriptors() {
 		java.util.List<SettingDescriptor> ret = super.getSettingDescriptors();
+		// SMTP also refuses mail without TLS, which the framework's wording doesn't say
+		ret.replaceAll(d -> d.getKey().equals(PROPERTY_REQUIRE_TLS) ? requireTlsDescriptor() : d);
 		ret.addAll(storeSharingDescriptors());
 		ret.addAll(SmtpSettings.descriptors(this::setting, this::give));
 		return ret;
+	}
+
+	private SettingDescriptor requireTlsDescriptor() {
+		return SettingDescriptor.builder(PROPERTY_REQUIRE_TLS, SettingType.TRUE_FALSE)
+				.section(SettingSections.TLS)
+				.label("Require TLS")
+				.description("Refuse logins and mail on a connection that is not using TLS. Leave it off on port 25, where "
+						+ "senders that don't use TLS would be turned away. The server needs a key store for clients to be able to use TLS.")
+				.defaultValue("false")
+				.setter(value -> setRequireTls(Boolean.parseBoolean(value)))
+				.getter(() -> String.valueOf(isRequireTls()))
+				.build();
 	}
 
 	@Override
