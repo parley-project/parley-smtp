@@ -16,14 +16,9 @@ import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.FileSourceFactory;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.mail.Message;
+import us.bringardner.parley.mail.server.AbstractMailServer;
 import us.bringardner.parley.net.IProcessor;
 import us.bringardner.parley.net.IProcessorFactory;
-import us.bringardner.parley.net.lock.LockDomain;
-import us.bringardner.parley.net.lock.Sharing;
-import us.bringardner.parley.net.lock.StoreClaim;
-import us.bringardner.parley.net.lock.StoreClaimException;
-import us.bringardner.parley.net.lock.StoreLocks;
-import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.server.ServerMain;
 import us.bringardner.parley.smtp.MailAddress;
 import us.bringardner.parley.smtp.SMTP;
@@ -40,7 +35,6 @@ import us.bringardner.parley.smtp.queue.MailQueue;
 import us.bringardner.parley.smtp.queue.ParleyDnsMxResolver;
 import us.bringardner.parley.smtp.queue.QueueEntry;
 import us.bringardner.parley.smtp.queue.QueueHistory;
-import us.bringardner.parley.smtp.queue.SmtpStoreLocks;
 import us.bringardner.parley.smtp.spf.Spf;
 
 /**
@@ -82,7 +76,7 @@ import us.bringardner.parley.smtp.spf.Spf;
  * same queue are each given theirs, and share it through the store's locks (in one JVM or several), so the
  * store's sharing must allow them.
  */
-public class SmtpServer extends ParleyServer implements SMTP {
+public class SmtpServer extends AbstractMailServer implements SMTP {
 
 
 	public static final String SMTP_NAME = "JSmtp";
@@ -92,13 +86,6 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	public static final String SUBMISSION_PREFIX = "parley.mail.submission";
 	/** The prefix of the properties of a submission server with implicit TLS (RFC 8314, port 465). */
 	public static final String SUBMISSIONS_PREFIX = "parley.mail.submissions";
-	/** The prefix of the settings every mail server shares, for the names in {@link #SHARED_SETTINGS} */
-	public static final String MAIL_PREFIX = "parley.mail";
-	/** The settings that fall back to {@value #MAIL_PREFIX} when this server has none of its own */
-	public static final java.util.Set<String> SHARED_SETTINGS = java.util.Set.of(PROPERTY_DATA_STORE, PROPERTY_SHARED_STORE,
-			"hostname", PROPERTY_KEY_STORE_NAME, PROPERTY_PASS_PHRASE, PROPERTY_KEY_STORE_TYPE);
-	/** The settings file every mail server reads, before its own */
-	public static final String SHARED_SETTINGS_FILE = "parley-mail.properties";
 	/** A settings file for the servers' configuration (the file its main reads, or a launcher's). */
 	public static final String CONFIG_PROP = SMTP_PREFIX + ".configFile";
 	/** The default queue: a directory of this name under the maildrop root */
@@ -128,9 +115,6 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	public static final String PROPERTY_RATE_USER_MESSAGES_PER_DAY = "rate.userMessagesPerDay";
 	/** The most recipients a logged-in user may name in 24 hours; 0: no limit. */
 	public static final String PROPERTY_RATE_USER_RECIPIENTS_PER_DAY = "rate.userRecipientsPerDay";
-
-	/** How long stop() waits for the connections to close before the store is given up */
-	private static final long STOP_WAIT_MILLIS = 30_000;
 
 	private final ConnectionChecks connectionChecks = new ConnectionChecks();
 	private final us.bringardner.parley.smtp.spam.Spam spam = new us.bringardner.parley.smtp.spam.Spam();
@@ -162,10 +146,7 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	 *               It reads no other server's settings.
 	 */
 	public SmtpServer(int port, String name, boolean secure, String prefix) {
-		super(port, name);
-		setPropertyPrefix(prefix);
-		setSecure(secure);
-		setDaemon(false);
+		super(port, name, prefix, secure);
 		initMe();
 	}
 
@@ -215,54 +196,6 @@ public class SmtpServer extends ParleyServer implements SMTP {
 		return DEFAULT_IDLE_TIME;
 	}
 
-	@Override
-	protected String getSharedSettingsFileName() {
-		return SHARED_SETTINGS_FILE;
-	}
-
-	/** This server's own setting, else, for the names in {@link #SHARED_SETTINGS}, the mail servers' */
-	@Override
-	public String getInheritedProperty(String name, String defaultValue) {
-		String ret = super.getInheritedProperty(name, null);
-		if (ret == null && SHARED_SETTINGS.contains(name)) {
-			ret = getProperty(MAIL_PREFIX + "." + name);
-		}
-		return ret == null ? defaultValue : ret;
-	}
-
-	@Override
-	public String getKeyStoreFileName() {
-		String ret = super.getKeyStoreFileName();
-		return ret != null ? ret : getProperty(MAIL_PREFIX + "." + PROPERTY_KEY_STORE_NAME);
-	}
-
-	@Override
-	public String getKeyStorePassword() {
-		String ret = super.getKeyStorePassword();
-		return ret != null ? ret : getProperty(MAIL_PREFIX + "." + PROPERTY_PASS_PHRASE);
-	}
-
-	/** True once a key store type was given to this server: it wins over the settings */
-	private volatile boolean keyStoreTypeGiven;
-
-	@Override
-	public synchronized void setKeyStoreType(String keyStoreType) {
-		keyStoreTypeGiven = keyStoreType != null;
-		super.setKeyStoreType(keyStoreType);
-	}
-
-	/** The key store's type has a default, so the shared one is looked for before the default is used */
-	@Override
-	public String getKeyStoreType() {
-		if (!keyStoreTypeGiven && getProperty(propertyName(PROPERTY_KEY_STORE_TYPE)) == null) {
-			String shared = getProperty(MAIL_PREFIX + "." + PROPERTY_KEY_STORE_TYPE);
-			if (shared != null) {
-				return shared;
-			}
-		}
-		return super.getKeyStoreType();
-	}
-
 	private void initMe() {
 		setName("SmtpServer");
 		setProcessorFactory(new IProcessorFactory() {
@@ -285,42 +218,11 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	/** The values given to the setting descriptors ({@link #applySettings}): they win over the properties */
 	private final java.util.Map<String, String> givenSettings = new java.util.concurrent.ConcurrentHashMap<>();
 
-	/** A setting of this server (after its prefix), or null */
-	private String setting(String name) {
-		String v = givenSettings.get(name);
-		if (v == null) {
-			v = getInheritedProperty(name);
-		}
-		return v == null || v.trim().isEmpty() ? null : v.trim();
-	}
-
-	private boolean setting(String name, boolean defaultValue) {
-		String v = setting(name);
-		return v == null ? defaultValue : Boolean.parseBoolean(v);
-	}
-
-	private long setting(String name, long defaultValue) {
-		String v = setting(name);
-		return v == null ? defaultValue : Long.parseLong(v);
-	}
-
-	private int setting(String name, int defaultValue) {
-		String v = setting(name);
-		return v == null ? defaultValue : Integer.parseInt(v);
-	}
-
-	/** A duration setting of this server ({@code 30s}, {@code 5m}; a bare number is ms), in ms */
-	private long durationSetting(String name, long defaultMillis) {
-		String v = givenSettings.get(name);
-		return v == null ? getDuration(propertyName(name), defaultMillis) : us.bringardner.parley.core.util.Durations.parse(v);
-	}
-
 	@Override
 	public java.util.List<SettingDescriptor> getSettingDescriptors() {
 		java.util.List<SettingDescriptor> ret = super.getSettingDescriptors();
 		// SMTP also refuses mail without TLS, which the framework's wording doesn't say
 		ret.replaceAll(d -> d.getKey().equals(PROPERTY_REQUIRE_TLS) ? requireTlsDescriptor() : d);
-		ret.addAll(storeSharingDescriptors());
 		ret.addAll(SmtpSettings.descriptors(this::setting, this::give));
 		return ret;
 	}
@@ -340,33 +242,8 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	@Override
 	public synchronized void applySettings(java.util.Map<String, String> values) {
 		super.applySettings(values);
-		String store = values.get(propertyName(PROPERTY_DATA_STORE));
-		if (store != null && !store.isBlank()) {
-			givenDataStore = store.trim();
-			if (!rootGiven && !queueStarted) {
-				maildropRoot = null;
-				factory = FileSourceFactory.getDefaultFactory();
-			}
-		}
-		readServerSettings();
-		String requireTls = values.get(propertyName("requireTls"));
-		if (requireTls != null && !requireTls.isBlank()) {
-			setRequireTls(Boolean.parseBoolean(requireTls.trim())); // over a property that says otherwise
-		}
 		if (ownsQueue && !queueStarted) {
 			queue = null; // made before these values: the next start makes it again with them
-		}
-	}
-
-	/** The data store's location among applied settings: the DataStore itself is only made at the start */
-	private volatile String givenDataStore;
-
-	/** A value from a setting's descriptor: an empty one takes an earlier one back */
-	private void give(String name, String value) {
-		if (value == null || value.isBlank()) {
-			givenSettings.remove(name);
-		} else {
-			givenSettings.put(name, value.trim());
 		}
 	}
 
@@ -382,18 +259,9 @@ public class SmtpServer extends ParleyServer implements SMTP {
 		return ret;
 	}
 
-	/**
-	 * Read this server's own settings, under its prefix.
-	 */
+	/** Read this server's own settings, under its prefix */
 	@Override
-	protected void settingsRead(boolean fromFile) throws IOException {
-		super.settingsRead(fromFile);
-		if (fromFile) {
-			readServerSettings(); // the file the start has just read
-		}
-	}
-
-	private void readServerSettings() {
+	protected void readServerSettings() {
 		if (setting("requireTls") != null) {
 			setRequireTls(setting("requireTls", false));
 		}
@@ -916,117 +784,7 @@ public class SmtpServer extends ParleyServer implements SMTP {
 		if (hostname == null) {
 			problems.add("The hostname isn't set (" + propertyName("hostname") + ")");
 		}
-		if (isSecure()) {
-			String keyStore = getKeyStoreFileName();
-			if (keyStore == null || keyStore.trim().isEmpty()) {
-				problems.add("implicit TLS needs a key store: set " + propertyName(PROPERTY_KEY_STORE_NAME));
-			}
-		}
 	}
-
-	// ------------------------------------------------------------------ the mail store
-
-	/** The mail store: the data store, unless the application gave one */
-	private volatile FileSource maildropRoot;
-	/** True when the application gave the store ({@link #setMaildropRoot}): the settings don't replace it */
-	private volatile boolean rootGiven;
-	private volatile FileSourceFactory factory = FileSourceFactory.getDefaultFactory();
-	/** This server's lock domain and claim on the mail store, while it runs */
-	private LockDomain lockDomain;
-	private StoreClaim storeClaim;
-	/** True once the store is claimed and the queue started, until both are given up */
-	private boolean prepared;
-
-	/**
-	 * The mail store: the root of the mailboxes, the queue, its history and the DMARC reports. It is the
-	 * server's data store ({@value #PROPERTY_DATA_STORE}), unless the application gave another.
-	 *
-	 * @throws IOException if there is none, or it can't be opened
-	 */
-	public synchronized FileSource getMaildropRoot() throws IOException {
-		if (maildropRoot == null) {
-			openMaildropRoot();
-		}
-		if (!maildropRoot.exists()) {
-			maildropRoot.mkdirs();
-		}
-		return maildropRoot;
-	}
-
-	/** Give the mail store in code, in place of the data store. */
-	public synchronized void setMaildropRoot(FileSource root) throws IOException {
-		if (!root.exists()) {
-			if (!root.mkdirs()) {
-				throw new IOException("Can't create the mail store " + root);
-			}
-		} else if (!root.isDirectory()) {
-			throw new IOException("The mail store is not a directory: " + root);
-		}
-		this.maildropRoot = root;
-		this.rootGiven = true;
-		this.factory = root.getFileSourceFactory();
-	}
-
-	/** The file system the mail store is on */
-	public FileSourceFactory getFileSourceFactory() {
-		return factory;
-	}
-
-	private void openMaildropRoot() throws IOException {
-		FileSource root = getDataStore();
-		String text = null;
-		if (root == null) {
-			text = givenDataStore != null ? givenDataStore : getInheritedProperty(PROPERTY_DATA_STORE);
-		}
-		if (text != null && !text.trim().isEmpty()) {
-			// asked for before the start (the queue, say): the server makes its data store when it starts
-			root = FileSource.of(text.trim());
-		}
-		if (root == null) {
-			String why = getDataStoreError();
-			throw new IOException(why != null ? why : "The mail store is not configured (set " + propertyName(PROPERTY_DATA_STORE) + ")");
-		}
-		if (!root.exists()) {
-			root.mkdirs();
-		}
-		if (!root.isDirectory()) {
-			throw new IOException("The mail store is not a directory: " + FileSourceFactory.safe(root.getAbsolutePath()));
-		}
-		maildropRoot = root;
-		factory = root.getFileSourceFactory();
-	}
-
-	/**
-	 * Claim the mail store: with its sharing off, a second server on it is refused (in this JVM or
-	 * another); shared, servers that share it are let in.
-	 */
-	private void claimStore() throws IOException {
-		if (storeClaim != null) {
-			return;
-		}
-		Sharing sharing = getStoreSharing();
-		try {
-			lockDomain = SmtpStoreLocks.acquire(getMaildropRoot(), sharing);
-			String id = getServerId();
-			if (getPort() <= 0 && id.equals(StoreLocks.serverIdOf(null, getName(), getPort()))) {
-				// a server on a port the system picks (0) has no port yet: its default id is its own
-				id = StoreLocks.serverIdOf(null, getName() + "-" + Integer.toHexString(System.identityHashCode(this)), 0);
-			}
-			storeClaim = lockDomain.claimStore(id);
-		} catch (StoreClaimException e) {
-			throw new IOException(e.getMessage() + (sharing == Sharing.OFF
-					? "; its sharing is off: one server at a time. For servers to share it, set " + propertyName(PROPERTY_SHARED_STORE) + " to host, or cluster for several hosts"
-					: e.getMessage() != null && e.getMessage().contains("has the id") ? "; give each server sharing the store its own " + propertyName(PROPERTY_SERVER_ID) : ""), e);
-		}
-	}
-
-	/** Not told, SMTP's servers on one machine share the store: {@code host}. */
-	@Override
-	protected Sharing getDefaultStoreSharing() {
-		return Sharing.HOST;
-	}
-
-	// ------------------------------------------------------------------ life cycle
 
 	/** False when the mail store can't hold a non-ASCII name, see {@link #isSmtpUtf8Available()} */
 	private volatile boolean smtpUtf8Available = true;
@@ -1062,68 +820,19 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	}
 
 	/**
-	 * After the framework's and SMTP's settings checks: the store is claimed, then the queue and the DMARC
-	 * reports start (so nothing is delivered from a store another server owns), all before the ports open.
-	 * A step that fails gives up what was taken, and is the server's startup error.
+	 * The queue and the DMARC reports start once the store is claimed, so nothing is delivered from a store another
+	 * server owns.
 	 */
 	@Override
-	protected synchronized Throwable prepareToStart() {
-		Throwable ret = super.prepareToStart();
-		if (ret != null) {
-			return ret;
-		}
-		try {
-			if (!rootGiven) {
-				maildropRoot = null; // the data store setting may have changed since the last start
-			}
-			getMaildropRoot();
-			claimStore();
-			checkFileNames();
-			startQueue();
-			prepared = true;
-		} catch (IOException | RuntimeException e) {
-			releaseStore();
-			logError("Can't start " + getName() + ": " + e.getMessage(), e);
-			return e;
-		}
-		return null;
+	protected synchronized void storeClaimed() throws IOException {
+		checkFileNames();
+		startQueue();
 	}
 
-	/** The store is given up when the server has stopped, and when a port can't be opened. */
+	/** The queue stops before the store claim is given up. */
 	@Override
-	public void run() {
-		try {
-			super.run();
-		} finally {
-			releaseStore();
-		}
-	}
-
-	/** Stop: the ports and connections close, then the queue stops, then the store claim is given up. */
-	@Override
-	public void stop() {
-		super.stop();
-		try {
-			join(STOP_WAIT_MILLIS);
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-		}
-		releaseStore();
-	}
-
-	private synchronized void releaseStore() {
-		if (prepared) {
-			prepared = false;
-			stopQueue();
-		}
-		if (storeClaim != null) {
-			storeClaim.close();
-			storeClaim = null;
-		}
-		if (lockDomain != null) {
-			SmtpStoreLocks.release(lockDomain);
-			lockDomain = null;
-		}
+	protected synchronized void releasingStore() {
+		stopQueue();
 	}
 
 	private synchronized void startQueue() throws IOException {

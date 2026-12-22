@@ -2,6 +2,11 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-22: the shared parts are AbstractMailServer's)
+
+- `SmtpServer` extends parley-mail's `AbstractMailServer` (now a `ParleyServer`), which holds the shared settings, the store claim and the start and stop it had of its own. Its behavior and settings are unchanged.
+- `SmtpStoreLocks` moved to parley-mail as `us.bringardner.parley.mail.store.MailStoreLocks`.
+
 ### Changed (2026-12-22: SmtpServer runs on ParleyServer)
 
 - **`SmtpServer` extends parley-net's `ParleyServer`**, not parley-mail's `AbstractMailServer`, and is listed as a server type, so parley-server-admin can install it. `getSettingDescriptors()` describes every setting.

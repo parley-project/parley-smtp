@@ -1,5 +1,6 @@
 package us.bringardner.parley.smtp.queue;
 
+import us.bringardner.parley.mail.store.MailStoreLocks;
 import us.bringardner.parley.io.IoUtils;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -47,7 +48,7 @@ import us.bringardner.parley.smtp.dkim.HeaderFields;
  * notifications (RFC 3464) to the sender when asked or when delivery fails.
  * <p>
  * Servers may share the queue directory (see the store's {@code sharing} setting in
- * {@link SmtpStoreLocks}): when the directory is under a maildrop root with a lock domain, each
+ * {@link MailStoreLocks}): when the directory is under a maildrop root with a lock domain, each
  * delivery pass holds the entry's lock {@code queue/<dir>/<id>} (an entry another server is
  * working on is skipped, not waited for) and starts from the envelope on disk, so a message is
  * delivered by one server at a time and no server overwrites another's progress. A shared queue
@@ -158,7 +159,7 @@ public class MailQueue extends BaseObject {
 			if (!dir.exists() && !dir.mkdirs()) {
 				throw new IOException("Can't create the queue directory " + dir.getAbsolutePath());
 			}
-			domain = SmtpStoreLocks.acquireFor(dir); // our own reference, released by stop()
+			domain = MailStoreLocks.acquireFor(dir); // our own reference, released by stop()
 			syncWithDirectory(true);
 			ok = true;
 		} finally {
@@ -210,7 +211,7 @@ public class MailQueue extends BaseObject {
 				Thread.currentThread().interrupt();
 			} finally {
 				if (d != null) {
-					SmtpStoreLocks.release(d);
+					MailStoreLocks.release(d);
 				}
 			}
 		}, "SmtpQueueStop");
@@ -222,7 +223,7 @@ public class MailQueue extends BaseObject {
 		LockDomain d = domain;
 		domain = null;
 		if (d != null) {
-			SmtpStoreLocks.release(d);
+			MailStoreLocks.release(d);
 		}
 	}
 

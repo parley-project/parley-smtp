@@ -1,6 +1,6 @@
 package us.bringardner.parley.smtp.test;
 
-import us.bringardner.parley.smtp.queue.SmtpStoreLocks;
+import us.bringardner.parley.mail.store.MailStoreLocks;
 import us.bringardner.parley.mail.test.MailTestSupport;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -65,7 +65,7 @@ public class TestSharedDmarcReports {
 	public static void setUpStore() throws Exception {
 		root = FileSourceFactory.getDefaultFactory().createTempDirectory("sharedDmarc");
 		MailLocks.writeStoreSettings(root, Sharing.CLUSTER); // the store's own settings
-		domain = SmtpStoreLocks.acquire(root, Sharing.CLUSTER);
+		domain = MailStoreLocks.acquire(root, Sharing.CLUSTER);
 		other = Locks.open(LockOptions.sharing(Sharing.CLUSTER).withOwnerId("other").withLease(Duration.ofSeconds(2), Duration.ofMillis(400)));
 		otherDomain = other.domain("mail", root);
 	}
@@ -75,7 +75,7 @@ public class TestSharedDmarcReports {
 		if (other != null) {
 			other.close();
 		}
-		SmtpStoreLocks.release(domain);
+		MailStoreLocks.release(domain);
 		MailTestSupport.deleteAll(root);
 	}
 
