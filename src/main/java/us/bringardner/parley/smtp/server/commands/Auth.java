@@ -57,7 +57,7 @@ public class Auth extends BaseCommand {
 			p.error(BAD_SEQUENCE, "5.5.1", "AUTH not allowed during a mail transaction");
 			return;
 		}
-		if (p.getSmtpServer().isRequireTls() && !p.isTls()) {
+		if (p.isLoginBlockedUntilTls()) {
 			p.error(ENCRYPTION_REQUIRED, "5.7.11", "Encryption required for requested authentication mechanism");
 			return;
 		}

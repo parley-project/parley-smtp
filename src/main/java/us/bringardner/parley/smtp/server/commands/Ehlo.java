@@ -42,7 +42,7 @@ public class Ehlo extends BaseCommand {
 			}, EXT_STARTTLS)
 			.addDynamicRequireParams(EXT_AUTH, p -> {
 				SmtpRequestProcessor sp = (SmtpRequestProcessor) p;
-				boolean open = !sp.isAuthenticated() && (sp.isTls() || !sp.getSmtpServer().isRequireTls());
+				boolean open = !sp.isAuthenticated() && !sp.isLoginBlockedUntilTls();
 				return open ? Auth.mechanisms(sp) : null;
 			})
 			.add("HELP");

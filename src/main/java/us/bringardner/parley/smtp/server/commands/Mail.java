@@ -35,7 +35,7 @@ public class Mail extends BaseCommand {
 			return;
 		}
 		SmtpServer s = p.getSmtpServer();
-		if (s.isRequireTls() && !p.isTls()) {
+		if (p.isLoginBlockedUntilTls()) {
 			p.error(AUTH_REQUIRED, "5.7.0", "Must issue a STARTTLS command first");
 			return;
 		}

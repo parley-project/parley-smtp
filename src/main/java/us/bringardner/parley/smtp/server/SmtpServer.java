@@ -232,7 +232,8 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 				.section(SettingSections.TLS)
 				.label("Require TLS")
 				.description("Refuse logins and mail on a connection that is not using TLS. Leave it off on port 25, where "
-						+ "senders that don't use TLS would be turned away. The server needs a key store for clients to be able to use TLS.")
+						+ "senders that don't use TLS would be turned away. Each port in Ports can say otherwise for itself. "
+						+ "The server needs a key store for clients to be able to use TLS.")
 				.defaultValue("false")
 				.setter(value -> setRequireTls(Boolean.parseBoolean(value)))
 				.getter(() -> String.valueOf(isRequireTls()))

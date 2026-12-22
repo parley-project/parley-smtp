@@ -2,6 +2,10 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Added (2026-12-22: Require TLS per port)
+
+- **Require TLS can be set on each port** (Ports, `requireTls`): `AUTH`, `MAIL` and what `EHLO` offers follow the port the client came in on. Empty is the server's setting.
+
 ### Changed (2026-12-22: the shared parts are AbstractMailServer's)
 
 - `SmtpServer` extends parley-mail's `AbstractMailServer` (now a `ParleyServer`), which holds the shared settings, the store claim and the start and stop it had of its own. Its behavior and settings are unchanged.

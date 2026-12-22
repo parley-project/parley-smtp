@@ -127,6 +127,7 @@ public class TestSmtpServer {
 		submission.setHostname("mx.a.test");
 		submission.setLoginFailureDelay(0);
 		submission.setQueue(a.getQueue());
+		submission.addListener("strict", 0, null, false).setRequireTls(true);
 		submission.startAndWait(10000);
 	}
 
@@ -1116,6 +1117,36 @@ public class TestSmtpServer {
 				c.ok("RCPT TO:<someone@ext.test>", "250");
 				assertTrue(c.cmd("RSET").startsWith("250"));
 			}
+		}
+	}
+
+	private static int strictPort(SmtpServer s) {
+		for (us.bringardner.parley.net.server.ParleyListener l : s.getListeners()) {
+			if (l.getName().equals("strict")) {
+				return l.getLocalPort();
+			}
+		}
+		throw new AssertionError("no port named strict");
+	}
+
+	/** A port that requires TLS does, though the server and its own port don't. */
+	@Test
+	public void testRequireTlsOnOnePort() throws Exception {
+		try (Client c = new Client(strictPort(submission))) {
+			String ehlo = c.cmd("EHLO client.example");
+			assertFalse(ehlo.contains("AUTH"), "no AUTH before TLS: " + ehlo);
+			assertTrue(c.cmd("AUTH PLAIN " + plain("tony", "secret")).startsWith("538 5.7.11"));
+			assertTrue(c.cmd("MAIL FROM:<tony@a.test>").startsWith("530 5.7.0"));
+			c.ok("STARTTLS", "220 2.0.0");
+			c.startTls();
+			assertTrue(c.cmd("EHLO client.example").contains("AUTH"), "AUTH after TLS");
+			assertTrue(c.cmd("AUTH PLAIN " + plain("tony", "secret")).startsWith("235"));
+			c.ok("QUIT", "221");
+		}
+		try (Client c = new Client(submission.getLocalPort())) {
+			assertTrue(c.cmd("EHLO client.example").contains("AUTH"), "the server's own port doesn't require TLS");
+			c.ok("MAIL FROM:<tony@a.test>", "250");
+			c.ok("QUIT", "221");
 		}
 	}
 
