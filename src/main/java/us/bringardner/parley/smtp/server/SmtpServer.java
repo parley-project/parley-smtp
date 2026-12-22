@@ -90,6 +90,13 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	public static final String SUBMISSION_PREFIX = "parley.mail.submission";
 	/** The prefix of the properties of a submission server with implicit TLS (RFC 8314, port 465). */
 	public static final String SUBMISSIONS_PREFIX = "parley.mail.submissions";
+	/** The prefix of the settings every mail server shares, for the names in {@link #SHARED_SETTINGS} */
+	public static final String MAIL_PREFIX = "parley.mail";
+	/** The settings that fall back to {@value #MAIL_PREFIX} when this server has none of its own */
+	public static final java.util.Set<String> SHARED_SETTINGS = java.util.Set.of(PROPERTY_DATA_STORE, PROPERTY_SHARED_STORE,
+			"hostname", PROPERTY_KEY_STORE_NAME, PROPERTY_PASS_PHRASE, PROPERTY_KEY_STORE_TYPE);
+	/** The settings file every mail server reads, before its own */
+	public static final String SHARED_SETTINGS_FILE = "parley-mail.properties";
 	/** A settings file for the servers' configuration (the file its main reads, or a launcher's). */
 	public static final String CONFIG_PROP = SMTP_PREFIX + ".configFile";
 	/** The default queue: a directory of this name under the maildrop root */
@@ -200,6 +207,54 @@ public class SmtpServer extends ParleyServer implements SMTP {
 
 
 
+	@Override
+	protected String getSharedSettingsFileName() {
+		return SHARED_SETTINGS_FILE;
+	}
+
+	/** This server's own setting, else, for the names in {@link #SHARED_SETTINGS}, the mail servers' */
+	@Override
+	public String getInheritedProperty(String name, String defaultValue) {
+		String ret = super.getInheritedProperty(name, null);
+		if (ret == null && SHARED_SETTINGS.contains(name)) {
+			ret = getProperty(MAIL_PREFIX + "." + name);
+		}
+		return ret == null ? defaultValue : ret;
+	}
+
+	@Override
+	public String getKeyStoreFileName() {
+		String ret = super.getKeyStoreFileName();
+		return ret != null ? ret : getProperty(MAIL_PREFIX + "." + PROPERTY_KEY_STORE_NAME);
+	}
+
+	@Override
+	public String getKeyStorePassword() {
+		String ret = super.getKeyStorePassword();
+		return ret != null ? ret : getProperty(MAIL_PREFIX + "." + PROPERTY_PASS_PHRASE);
+	}
+
+	/** True once a key store type was given to this server: it wins over the settings */
+	private volatile boolean keyStoreTypeGiven;
+
+	@Override
+	public synchronized void setKeyStoreType(String keyStoreType) {
+		keyStoreTypeGiven = keyStoreType != null;
+		super.setKeyStoreType(keyStoreType);
+	}
+
+	/** The key store's type has a default, so the shared one is looked for before the default is used */
+	@Override
+	public String getKeyStoreType() {
+		if (!keyStoreTypeGiven && getProperty(propertyName(PROPERTY_KEY_STORE_TYPE)) == null) {
+			String shared = getProperty(MAIL_PREFIX + "." + PROPERTY_KEY_STORE_TYPE);
+			if (shared != null) {
+				return shared;
+			}
+		}
+		return super.getKeyStoreType();
+	}
+
 	private void initMe() {
 		setName("SmtpServer");
 		setProcessorFactory(new IProcessorFactory() {
@@ -226,7 +281,7 @@ public class SmtpServer extends ParleyServer implements SMTP {
 	private String setting(String name) {
 		String v = givenSettings.get(name);
 		if (v == null) {
-			v = getProperty(propertyName(name));
+			v = getInheritedProperty(name);
 		}
 		return v == null || v.trim().isEmpty() ? null : v.trim();
 	}

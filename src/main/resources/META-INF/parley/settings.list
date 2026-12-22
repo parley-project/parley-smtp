@@ -7,6 +7,9 @@ prefix parley.mail.submissions
 
 parley.mail.smtp.configFile
 
+# shared by the mail servers: each server's own value wins (SmtpServer.SHARED_SETTINGS)
+parley.mail.{dataStore,sharedStore,hostname,keyStoreName,keyStorePassword,keyStoreType}
+
 # each SMTP server's (SmtpServer)
 parley.mail.{smtp,submission,submissions}.hostname
 parley.mail.{smtp,submission,submissions}.queue
