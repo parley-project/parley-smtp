@@ -40,7 +40,7 @@ public class Mail extends BaseCommand {
 			return;
 		}
 		// the connection has started mail: it is not closed for not having logged in
-		s.endLoginTimeLimit(p);
+		p.getSession().waiveLoginTimeLimit();
 		if (p.isAuthenticated()) {
 			// logged in: sending needs the send permission; a missing one is said, and logged
 			AuthorizationResult send = p.checkSend();

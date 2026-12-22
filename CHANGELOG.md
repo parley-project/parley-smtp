@@ -7,7 +7,7 @@
 - **`SmtpServer` has no relay or submission role.** The ports differ only by transport settings (port, implicit TLS) and by the prefix a server reads its settings from. Removed: `submissionServer(boolean)`, `isSubmission()`, `setSubmission(boolean)`, the constructor `SmtpServer(int, String, boolean, boolean)` (use `SmtpServer(int, String, boolean, String prefix)`), the `isLoginRequired()` override, and the fallback to another prefix for a setting (`shareSmtpSettings`, `inheritedSetting`): **each server reads only its own prefix**, so `hostname` and the like must be set under every prefix that runs.
 - **"May relay"** is a login with the `write` permission or an address in `relayNetworks`. A client that may relay may send to other domains and gets `Date` and `Message-ID` added when missing. A client that may not relay is refused whole at DATA (and the first BDAT) with `554 5.7.1 Relay access denied: log in to send to other domains` if any recipient is outside the local domains; RCPT no longer refuses for that. The block list, the HELO name check and the reverse DNS check moved from connect, EHLO and MAIL to DATA for these clients (`451` for a temporary refusal).
 - **`requireTls`** now refuses MAIL before STARTTLS on every server. MAIL no longer requires a login. Implicit TLS is never refused.
-- **The login time limit** (default 5 minutes, `getDefaultLoginTimeLimit()`) ends for one connection when MAIL starts (`BlockingServer.endLoginTimeLimit`, parley-net), as well as at login.
+- **The login time limit** (default 5 minutes, `getDefaultLoginTimeLimit()`) ends for one connection when MAIL starts (`SessionState.waiveLoginTimeLimit`, parley-net), as well as at login.
 
 ### Added (2026-12-19: maxNonMailCommands)
 
