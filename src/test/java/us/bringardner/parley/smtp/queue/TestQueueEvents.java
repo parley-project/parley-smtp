@@ -125,6 +125,25 @@ public class TestQueueEvents {
 		assertNull(queue.getEntry(e.getId()), "gone from the queue");
 	}
 
+	/** An error nobody expected is one failed attempt, retried later: not tried again at once for ever. */
+	@Test
+	public void anUnexpectedDeliveryErrorIsAFailedAttempt() throws Exception {
+		queue.getConfig().setUserRegistry(new BasicUserRegistry() {
+			@Override
+			public us.bringardner.parley.iam.ParleyPrincipal findUser(String name) {
+				throw new IllegalStateException("broken registry");
+			}
+		});
+		queue.start();
+		QueueEntry e = send("joe@a.test");
+		QueueEvent attempt = waitFor(QueueEvent.Type.DEFERRED, e.getId());
+		assertEquals("4.3.0", attempt.getStatus());
+		assertTrue(attempt.getResult().contains("broken registry"), attempt.getResult());
+		Thread.sleep(2500); // the scheduler looks every second; the retry is a minute away
+		assertEquals(1, events.stream().filter(x -> x.getType() == QueueEvent.Type.DEFERRED).count());
+		assertEquals(1, queue.getEntry(e.getId()).getRecipients().get(0).getAttempts());
+	}
+
 	@Test
 	public void deleteAndRetry() throws Exception {
 		// not started: the message stays in the queue

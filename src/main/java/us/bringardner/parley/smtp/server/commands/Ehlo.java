@@ -31,7 +31,7 @@ public class Ehlo extends BaseCommand {
 			.addDynamic(EXT_SIZE, p -> Collections.singletonList(
 					String.valueOf(((SmtpRequestProcessor) p).getSmtpServer().getMaxMessageSize())))
 			.add(EXT_8BITMIME)
-			.add(EXT_SMTPUTF8)
+			.addWhen(p -> ((SmtpRequestProcessor) p).getSmtpServer().isSmtpUtf8Available(), EXT_SMTPUTF8)
 			.add(EXT_ENHANCEDSTATUSCODES)
 			.add(EXT_CHUNKING)
 			.add(EXT_BINARYMIME)

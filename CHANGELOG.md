@@ -2,6 +2,12 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Fixed (2026-12-22: a process without a UTF-8 locale, and delivery errors)
+
+- **SMTPUTF8 is offered only where a non-ASCII mailbox can be stored.** With the mail store on local files and a file name character set that can't write every name (no UTF-8 locale), EHLO leaves it out, `MAIL ... SMTPUTF8` is refused with `555 5.5.4`, and the server logs a warning. This includes relaying to non-ASCII addresses. A database store is not affected. (`SmtpServer.isSmtpUtf8Available()`, `canStoreAnyName`.)
+- **An unexpected error while delivering counts as a failed attempt**, so it is retried later and the sender is told in the end. Before, the message was tried again every second, for ever.
+- The tests run with `LANG=C.UTF-8`.
+
 ### Changed (2026-12-19: no roles in the existing SmtpServer)
 
 - **`SmtpServer` has no relay or submission role.** The ports differ only by transport settings (port, implicit TLS) and by the prefix a server reads its settings from. Removed: `submissionServer(boolean)`, `isSubmission()`, `setSubmission(boolean)`, the constructor `SmtpServer(int, String, boolean, boolean)` (use `SmtpServer(int, String, boolean, String prefix)`), the `isLoginRequired()` override, and the fallback to another prefix for a setting (`shareSmtpSettings`, `inheritedSetting`): **each server reads only its own prefix**, so `hostname` and the like must be set under every prefix that runs.

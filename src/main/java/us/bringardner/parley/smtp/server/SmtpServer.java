@@ -824,9 +824,43 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 
 	// ------------------------------------------------------------------ life cycle
 
+	/** False when the mail store can't hold a non-ASCII name, see {@link #isSmtpUtf8Available()} */
+	private volatile boolean smtpUtf8Available = true;
+
+	/**
+	 * Whether SMTPUTF8 (RFC 6531) is offered: false when a mailbox with a non-ASCII name couldn't be stored, because
+	 * the mail store is on local files and the Java VM's character set for file names can't write such a name (a
+	 * process started without a UTF-8 locale). Decided when the store is claimed.
+	 */
+	public boolean isSmtpUtf8Available() {
+		return smtpUtf8Available;
+	}
+
+	/**
+	 * @param root the mail store
+	 * @param fileNames the character set file names are written in
+	 * @return false if the store is on local files and {@code fileNames} can't write every name. A store that
+	 *         isn't local files (a database) doesn't depend on it.
+	 */
+	public static boolean canStoreAnyName(FileSource root, java.nio.charset.Charset fileNames) {
+		// an accented letter and a Chinese one: a single-byte character set has at most one of them
+		return !(root instanceof us.bringardner.parley.files.fileproxy.FileProxy)
+				|| fileNames.newEncoder().canEncode("\u00e9\u4e2d");
+	}
+
+	private void checkFileNames() throws IOException {
+		String name = System.getProperty("sun.jnu.encoding");
+		smtpUtf8Available = name == null || canStoreAnyName(getMaildropRoot(), java.nio.charset.Charset.forName(name));
+		if (!smtpUtf8Available) {
+			logWarn("SMTPUTF8 is not offered: file names are written in " + name + ", which can't hold non-ASCII addresses."
+					+ " Start the server with a UTF-8 locale (LANG=C.UTF-8) to offer it.");
+		}
+	}
+
 	/** The queue starts once the store is claimed (so it never delivers from a store another server owns). */
 	@Override
 	protected void storeClaimed() throws IOException {
+		checkFileNames();
 		try {
 			startQueue();
 		} catch (IOException e) {

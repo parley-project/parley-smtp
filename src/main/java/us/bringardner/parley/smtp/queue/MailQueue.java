@@ -808,7 +808,11 @@ public class MailQueue extends BaseObject {
 				}
 				String domain = r.address.getAsciiDomain();
 				if (config.isLocalDomain(domain)) {
-					deliverLocal(e, content, r, succeeded, successActions);
+					try {
+						deliverLocal(e, content, r, succeeded, successActions);
+					} catch (RuntimeException ex) {
+						unexpected(e, r, ex, now);
+					}
 					attempted.add(r);
 				} else {
 					String key = config.getRelayHost() != null ? "" : domain;
@@ -820,7 +824,18 @@ public class MailQueue extends BaseObject {
 			arcSeal(e, content, entryLock);
 		}
 		for (Map.Entry<String, List<QueuedRecipient>> group : remoteByDomain.entrySet()) {
-			Map<QueuedRecipient, RemoteDelivery.Result> results = remote.deliver(e, content, group.getValue(), group.getKey());
+			Map<QueuedRecipient, RemoteDelivery.Result> results;
+			try {
+				results = remote.deliver(e, content, group.getValue(), group.getKey());
+			} catch (RuntimeException ex) {
+				synchronized (e) {
+					for (QueuedRecipient r : group.getValue()) {
+						attempted.add(r);
+						unexpected(e, r, ex, now);
+					}
+				}
+				continue;
+			}
 			synchronized (e) {
 				for (Map.Entry<QueuedRecipient, RemoteDelivery.Result> res : results.entrySet()) {
 					QueuedRecipient r = res.getKey();
@@ -892,6 +907,19 @@ public class MailQueue extends BaseObject {
 			}
 		}
 		fire(events);
+	}
+
+	/**
+	 * A delivery ended with an error nobody expected. It counts as a failed attempt, so the retries back off and the
+	 * sender is told in the end; without this the message would be tried again at once, for ever.
+	 */
+	private void unexpected(QueueEntry e, QueuedRecipient r, RuntimeException ex, long now) {
+		logError("Error delivering " + e.id + " to " + r.address, ex);
+		if (r.status == QueuedRecipient.Status.PENDING) {
+			r.lastStatus = "4.3.0";
+			r.lastResult = "Delivery failed: " + ex.getMessage();
+			retryLater(e, r, now);
+		}
 	}
 
 	private void retryLater(QueueEntry e, QueuedRecipient r, long now) {

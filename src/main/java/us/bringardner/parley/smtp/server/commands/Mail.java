@@ -71,6 +71,10 @@ public class Mail extends BaseCommand {
 				utf8 |= param.equalsIgnoreCase("SMTPUTF8");
 			}
 		}
+		if (utf8 && !s.isSmtpUtf8Available()) {
+			p.error(PARAMETERS_NOT_RECOGNIZED, "5.5.4", "SMTPUTF8 is not offered");
+			return;
+		}
 		MailPath path;
 		try {
 			path = MailPath.parse(rest, true, utf8, true);

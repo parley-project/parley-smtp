@@ -46,6 +46,11 @@
 					<configuration>
 						<!-- Small heap on purpose: message bodies must stay out of memory. -->
 						<argLine>-Xmx64m</argLine>
+						<!-- Some tests store mail for non-ASCII addresses, which needs a UTF-8 locale for file names. -->
+						<environmentVariables>
+							<LANG>C.UTF-8</LANG>
+							<LC_ALL>C.UTF-8</LC_ALL>
+						</environmentVariables>
 					</configuration>
 				</plugin>
 			</plugins>
