@@ -100,6 +100,7 @@ public class TestParleyDnsMxResolver {
 		// no root servers: a name outside the zones fails (SERVFAIL) instead of being asked of the real roots
 		Files.writeString(new File(dnsDir, "root.hints").toPath(), "# none: this server only knows its zones\n");
 		dnsPort = freePort();
+		System.setProperty("parley.dns.dataStore", dnsDir.getAbsolutePath());
 		System.setProperty(DnsServer.PROP_DNS_DIR, dnsDir.getAbsolutePath());
 		System.setProperty(DnsServer.PROP_ZONE_DIR, zones.getAbsolutePath());
 		System.setProperty(DnsServer.PROP_DEFAULT_ZONE, "mx.test");
@@ -131,6 +132,7 @@ public class TestParleyDnsMxResolver {
 		if (dns != null) {
 			dns.stopAndWait(10000);
 		}
+		System.clearProperty("parley.dns.dataStore");
 		if (dnsDir != null) {
 			try (var walk = Files.walk(dnsDir.toPath())) {
 				walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
