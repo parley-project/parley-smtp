@@ -34,6 +34,7 @@ import javax.net.ssl.X509TrustManager;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Tag;
 
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.FileSourceFactory;
@@ -67,6 +68,7 @@ import us.bringardner.parley.logging.testing.ErrorsExpected;
  * b.test) is the "remote" MX that A relays to.
  */
 @ErrorsExpected
+@Tag("smoke")
 public class TestSmtpServer {
 
 	private static final String KEYSTORE = scratchFile("pop3keystore.p12");
