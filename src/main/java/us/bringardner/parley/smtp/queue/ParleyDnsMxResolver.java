@@ -54,6 +54,8 @@ public class ParleyDnsMxResolver implements MxResolver {
 
 	private final Mode mode;
 	private final List<InetAddress> servers;
+	/** the port of each server that was given one, in the order of {@link #servers}; 0: {@link #dnsPort} */
+	private final int[] ports;
 	private int dnsPort = 53;
 	private int timeout = 3000;
 	private int retries = 2;
@@ -69,11 +71,18 @@ public class ParleyDnsMxResolver implements MxResolver {
 		}
 		this.mode = Mode.STUB;
 		this.servers = new ArrayList<>(servers);
+		this.ports = new int[this.servers.size()];
+	}
+
+	private ParleyDnsMxResolver(List<InetAddress> servers, int[] ports) {
+		this(servers);
+		System.arraycopy(ports, 0, this.ports, 0, ports.length);
 	}
 
 	private ParleyDnsMxResolver(Mode mode) {
 		this.mode = mode;
 		this.servers = List.of();
+		this.ports = new int[0];
 	}
 
 	/**
@@ -89,7 +98,49 @@ public class ParleyDnsMxResolver implements MxResolver {
 		return new ParleyDnsMxResolver(Mode.ITERATIVE);
 	}
 
-	/** Servers from a comma-separated list such as "192.168.1.1,1.1.1.1". */
+	/**
+	 * Stub mode with the servers of a comma-separated list such as {@code "192.168.1.1,127.0.0.1:8053"}. A server
+	 * listed without a port is asked on {@link #setDnsPort the DNS port}. An IPv6 address is written in brackets to
+	 * give it a port: {@code [::1]:8053}.
+	 *
+	 * @throws IllegalArgumentException for an empty list or a port that isn't 1 to 65535
+	 * @since 2.0.1
+	 */
+	public static ParleyDnsMxResolver forServers(String list) throws UnknownHostException {
+		List<InetAddress> addresses = new ArrayList<>();
+		List<Integer> given = new ArrayList<>();
+		for (String s : list.split(",")) {
+			String host = s.trim();
+			if (host.isEmpty()) {
+				continue;
+			}
+			String port = null;
+			int colon = host.lastIndexOf(':');
+			if (host.startsWith("[")) {
+				int end = host.indexOf(']');
+				if (end < 0 || (end + 1 < host.length() && host.charAt(end + 1) != ':')) {
+					throw new IllegalArgumentException("Not a DNS server: " + host);
+				}
+				port = end + 1 < host.length() ? host.substring(end + 2) : null;
+				host = host.substring(1, end);
+			} else if (colon >= 0 && colon == host.indexOf(':')) { // more than one: an IPv6 address
+				port = host.substring(colon + 1);
+				host = host.substring(0, colon);
+			}
+			int number = 0;
+			if (port != null) {
+				number = port.matches("\\d{1,5}") ? Integer.parseInt(port) : 0;
+				if (number < 1 || number > 65535) {
+					throw new IllegalArgumentException("Not a port: " + s.trim());
+				}
+			}
+			addresses.add(InetAddress.getByName(host));
+			given.add(number);
+		}
+		return new ParleyDnsMxResolver(addresses, given.stream().mapToInt(Integer::intValue).toArray());
+	}
+
+	/** Addresses from a comma-separated list such as "192.168.1.1,1.1.1.1". */
 	public static List<InetAddress> parseServers(String list) throws UnknownHostException {
 		List<InetAddress> ret = new ArrayList<>();
 		for (String s : list.split(",")) {
@@ -98,6 +149,10 @@ public class ParleyDnsMxResolver implements MxResolver {
 			}
 		}
 		return ret;
+	}
+
+	private int port(int server) {
+		return ports[server] == 0 ? dnsPort : ports[server];
 	}
 
 	public Mode getMode() {
@@ -172,9 +227,9 @@ public class ParleyDnsMxResolver implements MxResolver {
 		if (name == null || name.isEmpty()) {
 			throw new IllegalArgumentException("A shared cache needs a name");
 		}
-		StringBuilder key = new StringBuilder(name).append('|').append(dnsPort);
-		for (InetAddress server : servers) {
-			key.append('|').append(server.getHostAddress());
+		StringBuilder key = new StringBuilder(name);
+		for (int i = 0; i < servers.size(); i++) {
+			key.append('|').append(servers.get(i).getHostAddress()).append(' ').append(port(i));
 		}
 		synchronized (SHARED) {
 			cache = SHARED.computeIfAbsent(key.toString(), k -> new Cache(maxEntries));
@@ -394,11 +449,12 @@ public class ParleyDnsMxResolver implements MxResolver {
 			}
 		}
 		String last = "no answer";
-		for (InetAddress server : servers) {
+		for (int i = 0; i < servers.size(); i++) {
+			InetAddress server = servers.get(i);
 			try {
 				Message q = new Message();
 				q.setServer(server);
-				q.setPort(dnsPort);
+				q.setPort(port(i));
 				q.setQuestion(name, type, DNS.IN);
 				q.recursiveDesiredOn();
 				q.setTimeOut(timeout);

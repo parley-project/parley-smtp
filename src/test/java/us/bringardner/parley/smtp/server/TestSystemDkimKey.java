@@ -77,12 +77,13 @@ public class TestSystemDkimKey {
 		servers.add(server);
 		server.setUserRegistry(registry);
 		server.setHostname("mx.test");
+		// before the start: the records are looked for as soon as it runs
+		server.getDkim().setLookup(TestDkim.keys(dns));
 		server.start();
 		for (int i = 0; i < 200 && server.getAdminRequestProducer() == null; i++) {
 			Thread.sleep(20);
 		}
 		assertNotNull(server.getAdminRequestProducer());
-		server.getDkim().setLookup(TestDkim.keys(dns));
 		return server;
 	}
 
@@ -129,6 +130,15 @@ public class TestSystemDkimKey {
 		assertEquals(selector, signer.getSelector());
 		assertEquals("a.test", signer.getDomain());
 		assertNull(other.getQueue().getConfig().dkimSignerFor("b.test"));
+	}
+
+	@Test
+	public void theRecordsAreLookedForAsSoonAsTheServerStarts() throws Exception {
+		SmtpServer server = start("domain: a.test\n");
+		for (int i = 0; i < 200 && server.getAdminRequestProducer().getRequests().isEmpty(); i++) {
+			Thread.sleep(20);
+		}
+		assertEquals(1, server.getAdminRequestProducer().getRequests().size(), "without waiting for the next look");
 	}
 
 	@Test

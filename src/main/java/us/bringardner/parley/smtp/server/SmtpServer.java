@@ -527,7 +527,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			case "bjldns": { // older name, still accepted
 				String list = queueSetting(q, "dnsServers");
 				// forwarders if they are given, else parley-dns resolves from the root servers
-				ParleyDnsMxResolver r = list == null ? ParleyDnsMxResolver.iterative() : new ParleyDnsMxResolver(ParleyDnsMxResolver.parseServers(list));
+				ParleyDnsMxResolver r = list == null ? ParleyDnsMxResolver.iterative() : ParleyDnsMxResolver.forServers(list);
 				r.setPreferIpv6(Boolean.parseBoolean(q.getProperty("preferIpv6", "false").trim()));
 				if (list != null) {
 					setUpDnsCache(r, q);
@@ -785,7 +785,8 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			t.setDaemon(true);
 			return t;
 		});
-		dkimChecks.scheduleWithFixedDelay(this::checkDkimRecords, DKIM_CHECK_INTERVAL, DKIM_CHECK_INTERVAL,
+		// the first look is at once: a request is listed only for a record that was looked for and not found
+		dkimChecks.scheduleWithFixedDelay(this::checkDkimRecords, 0, DKIM_CHECK_INTERVAL,
 				java.util.concurrent.TimeUnit.MILLISECONDS);
 	}
 

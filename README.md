@@ -152,7 +152,7 @@ log in and there are no local users; AUTH with no registry is a configuration er
   - The queue looks up MX records. With no MX record it uses the domain's own address, and a null MX means the domain takes no mail.
   - Two resolvers are included, chosen with `resolver`:
     - `jdk` (default): `DnsMxResolver`, the JDK's DNS provider.
-    - `parley-dns`: `ParleyDnsMxResolver`, which makes every DNS request with parley-dns: the MX query and the A/AAAA lookups of the mail hosts. With `dnsServers` (comma-separated forwarders) it asks those servers in turn; without it, it resolves from the root servers (IANA's list is in the parley-dns jar; a `root.hints` in the parley-dns directory replaces it) and caches answers and delegations.
+    - `parley-dns`: `ParleyDnsMxResolver`, which makes every DNS request with parley-dns: the MX query and the A/AAAA lookups of the mail hosts. With `dnsServers` (comma-separated forwarders, each with `:port` if not 53, e.g. `127.0.0.1:8053`; an IPv6 address with a port is `[::1]:8053`) it asks those servers in turn; without it, it resolves from the root servers (IANA's list is in the parley-dns jar; a `root.hints` in the parley-dns directory replaces it) and caches answers and delegations.
     - `parley-dns-iterative`: parley-dns's own iterative resolver, which starts from the root servers in its `root.hints` (parley-dns).
     - Any other `MxResolver` can be set with `getDeliveryConfig().setResolver(...)`.
   - It tries hosts in order of preference, with opportunistic STARTTLS.

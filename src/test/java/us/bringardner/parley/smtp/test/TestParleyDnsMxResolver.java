@@ -149,6 +149,20 @@ public class TestParleyDnsMxResolver {
 	}
 
 	@Test
+	public void testAServerWithItsOwnPort() throws Exception {
+		// the DNS port stays 53: the server's own is the one used
+		ParleyDnsMxResolver r = ParleyDnsMxResolver.forServers(" 127.0.0.1:" + dnsPort + " ");
+		r.setTimeout(1000);
+		r.setRetries(1);
+		assertEquals(3, r.resolve("mx.test", 25).size());
+		assertEquals(List.of(InetAddress.getByName("127.0.0.1")), r.getServers());
+		assertEquals(2, ParleyDnsMxResolver.forServers("::1,[::1]:8053").getServers().size());
+		for (String wrong : new String[] { "127.0.0.1:", "127.0.0.1:0", "127.0.0.1:70000", "127.0.0.1:dns", "[::1]x", "" }) {
+			assertThrows(IllegalArgumentException.class, () -> ParleyDnsMxResolver.forServers(wrong), wrong);
+		}
+	}
+
+	@Test
 	public void testMxByPreference() throws Exception {
 		List<MxResolver.Route> routes = resolver().resolve("mx.test", 2525);
 		assertEquals(3, routes.size(), routes.toString());

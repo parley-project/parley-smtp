@@ -9,7 +9,9 @@
   An installation that shares its primary domain's RSA key keeps that key and record name.
 - **A domain without a key of its own signs only once its record can be looked up.** Until then the server hands the
   record over as an admin request (`dns.record`): one for every domain while none has it, then one for each domain
-  still without it. Domains with their own `dkim.key` sign as before.
+  still without it. Domains with their own `dkim.key` sign as before. The records are looked for as soon as the
+  server starts, then every 30 seconds.
+- **A server of `dnsServers` can have a port** (`127.0.0.1:8053`, `[::1]:8053`); without one it is asked on port 53.
 
 ### Added (2026-12-22: Require TLS per port)
 

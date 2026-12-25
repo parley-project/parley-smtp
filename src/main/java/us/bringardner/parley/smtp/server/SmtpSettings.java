@@ -191,7 +191,7 @@ final class SmtpSettings {
 
 		choice(DNS, "resolver", "jdk", "Resolver", "What looks up mail servers.", "jdk", "parley-dns", "parley-dns-iterative");
 		flag(DNS, "preferIpv6", false, "Prefer IPv6", "Try a server's IPv6 addresses first (parley-dns).");
-		list(DNS, "dnsServers", "", "DNS servers", "The servers parley-dns asks. Empty: from the root servers.");
+		list(DNS, "dnsServers", "", "DNS servers", "Used when Resolver is parley-dns. Add :port if not 53. Empty: from the root servers.");
 		number(DNS, "dnsCache.maxEntries", us.bringardner.parley.dns.resolve.Cache.getDefaultMaxEntries(), "DNS cache size",
 				"Of parley-dns's answers. 0: no cache.");
 		text(DNS, "dnsCache.share", "", "DNS cache name", "Servers that name the same one share a cache.");
