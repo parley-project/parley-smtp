@@ -2,6 +2,15 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-25: one mail signing key, made and published without handling keys)
+
+- **The mail system has one signing key**, in the mail store (`.dkim/shared.key`), made by the first server that finds
+  none. Every server on the store uses it. Its record name carries a few characters of the key (`mail-7f3a`).
+  An installation that shares its primary domain's RSA key keeps that key and record name.
+- **A domain without a key of its own signs only once its record can be looked up.** Until then the server hands the
+  record over as an admin request (`dns.record`): one for every domain while none has it, then one for each domain
+  still without it. Domains with their own `dkim.key` sign as before.
+
 ### Added (2026-12-22: Require TLS per port)
 
 - **Require TLS can be set on each port** (Ports, `requireTls`): `AUTH`, `MAIL` and what `EHLO` offers follow the port the client came in on. Empty is the server's setting.

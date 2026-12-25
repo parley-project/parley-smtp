@@ -97,7 +97,7 @@ public class TestDkim {
 	// ------------------------------------------------------------------ helpers
 
 	/** Key lookups from a map; names not in it are NXDOMAIN, "TEMPFAIL" values time out. */
-	static DkimKeyLookup keys(Map<String, String> records) {
+	public static DkimKeyLookup keys(Map<String, String> records) {
 		return name -> {
 			String rec = records.get(name.toLowerCase());
 			if ("TEMPFAIL".equals(rec)) {

@@ -70,6 +70,18 @@ public final class Dkim {
 		sharedFor.clear();
 	}
 
+	/**
+	 * Sign mail from a local domain that has no key of its own with the mail system's key, once that domain's record
+	 * for it can be looked up. Takes the place of {@link #setShared(String)}.
+	 *
+	 * @param key       the signer (its domain is replaced by the local one), or null for none
+	 * @param published true for a domain whose record is there
+	 * @since 2.0.1
+	 */
+	public void setSystemKey(DkimSigner key, java.util.function.Predicate<String> published) {
+		system = key == null ? null : new SystemKey(key, published);
+	}
+
 	/** The domain whose key is shared, or null @since 2.0.0 */
 	public String getShared() {
 		return shared;
@@ -82,6 +94,14 @@ public final class Dkim {
 	 * @since 2.0.0
 	 */
 	public DkimSigner sharedSignerFor(String localDomain) {
+		SystemKey own = system;
+		if (own != null) {
+			if (localDomain == null) {
+				return null;
+			}
+			String d = localDomain.toLowerCase(Locale.ROOT);
+			return own.published.test(d) ? own.signer.forDomain(d) : null;
+		}
 		String sh = shared;
 		DkimSigner key = sh == null || localDomain == null ? null : signers.get(sh);
 		if (key == null) {
@@ -90,6 +110,18 @@ public final class Dkim {
 		String d = localDomain.toLowerCase(Locale.ROOT);
 		return d.equals(key.getDomain()) ? key : sharedFor.computeIfAbsent(d, key::forDomain);
 	}
+
+	private static final class SystemKey {
+		final DkimSigner signer;
+		final java.util.function.Predicate<String> published;
+
+		SystemKey(DkimSigner signer, java.util.function.Predicate<String> published) {
+			this.signer = signer;
+			this.published = published;
+		}
+	}
+
+	private volatile SystemKey system;
 
 	public void removeSigner(String domain) {
 		signers.remove(domain.toLowerCase(Locale.ROOT));

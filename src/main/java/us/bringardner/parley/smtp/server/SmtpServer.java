@@ -25,7 +25,9 @@ import us.bringardner.parley.smtp.SMTP;
 import us.bringardner.parley.smtp.abuse.ConnectionChecks;
 import us.bringardner.parley.smtp.dkim.Arc;
 import us.bringardner.parley.smtp.dkim.Dkim;
+import us.bringardner.parley.smtp.dkim.DkimPublication;
 import us.bringardner.parley.smtp.dkim.DkimSigner;
+import us.bringardner.parley.smtp.dkim.SharedDkimKey;
 import us.bringardner.parley.smtp.dmarc.Dmarc;
 import us.bringardner.parley.smtp.dmarc.DmarcReporter;
 import us.bringardner.parley.smtp.dmarc.PublicSuffixList;
@@ -738,6 +740,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			throw new IOException("Can't load the DKIM keys of the domains: " + e.getMessage(), e);
 		}
 		String shared = sharedDkimDomain(signers);
+		openSystemKey(signers, shared, queueSetting(q, "dkim.headers"), domainList);
 		List<String> signed = new ArrayList<>();
 		for (DkimSigner s : signers) {
 			signed.add(s.getDomain());
@@ -757,6 +760,158 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		String msg = "Mail queue settings read again" + where + ": domains " + c.getLocalDomains() + ", DKIM keys for " + signed + (shared == null ? "" : ", shared key " + shared) + ", spam overrides for " + spamDomains.size() + " domains";
 		logInfo(msg);
 		return msg;
+	}
+
+	// ------------------------------------------------------------------ the mail system's signing key
+
+	// One key for every server on this mail store. A domain without a key of its own signs with it once its record
+	// can be looked up; until then the server hands the record over as an admin request.
+
+	/** How often the domains are looked at, in milliseconds (the answers are kept, see {@link DkimPublication}) */
+	private static final long DKIM_CHECK_INTERVAL = 30_000;
+
+	private volatile DkimPublication publication;
+	private java.util.concurrent.ScheduledExecutorService dkimChecks;
+
+	private void startSystemKey() {
+		try {
+			List<DkimSigner> signers = registryDkimSigners(null);
+			openSystemKey(signers, sharedDkimDomain(signers), queueSetting(deliverySettings(), "dkim.headers"), registryDomains());
+		} catch (IOException | GeneralSecurityException | RuntimeException e) {
+			logError("Can't set up the mail signing key; domains without a key of their own are sent unsigned", e);
+		}
+		dkimChecks = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+			Thread t = new Thread(r, "dkim-records");
+			t.setDaemon(true);
+			return t;
+		});
+		dkimChecks.scheduleWithFixedDelay(this::checkDkimRecords, DKIM_CHECK_INTERVAL, DKIM_CHECK_INTERVAL,
+				java.util.concurrent.TimeUnit.MILLISECONDS);
+	}
+
+	private void stopSystemKey() {
+		if (dkimChecks != null) {
+			dkimChecks.shutdownNow();
+			dkimChecks = null;
+		}
+		publication = null;
+		if (ownsQueue) {
+			getDkim().setSystemKey(null, null);
+		}
+	}
+
+	/**
+	 * Read the mail system's key, making it when the store has none. Nothing is done while there are no local
+	 * domains. An existing installation's shared key, the primary domain's, becomes the system's with its selector.
+	 *
+	 * @param primary the primary domain when it has a key, else null
+	 */
+	private synchronized void openSystemKey(List<DkimSigner> signers, String primary, String headers, List<String> domains)
+			throws IOException {
+		if (domains.isEmpty() || !ownsQueue) {
+			return;
+		}
+		try {
+			SharedDkimKey.Existing existing = null;
+			for (us.bringardner.parley.iam.ParleyPrincipal d : registryDomainPrincipals()) {
+				if (primary == null || !d.getName().trim().equalsIgnoreCase(primary)) {
+					continue;
+				}
+				FileSource file = getFileSourceFactory().resolve(d.getAttribute(DKIM_KEY).toString().trim());
+				String pem;
+				try (InputStream in = file.getInputStream()) {
+					pem = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.US_ASCII);
+				}
+				if (!SharedDkimKey.usable(us.bringardner.parley.smtp.dkim.DkimKeys.privateKey(pem))) {
+					return; // not an RSA key: it stays shared as it was
+				}
+				existing = new SharedDkimKey.Existing(d.getAttribute(DKIM_SELECTOR).toString().trim(), pem);
+			}
+			SharedDkimKey key = SharedDkimKey.open(getMaildropRoot(), existing);
+			// the domain is replaced by the sender's
+			DkimSigner signer = new DkimSigner("shared.invalid", key.getSelector(), key.getPrivateKey());
+			if (headers != null && !headers.trim().isEmpty()) {
+				signer.setHeaders(java.util.Arrays.asList(headers.trim().split("\\s*[,:]\\s*")));
+			}
+			DkimPublication made = publication;
+			if (made == null || !made.getKey().getRecord().equals(key.getRecord())) {
+				made = new DkimPublication(key, () -> getDkim().getLookup()); // else what was looked up stays known
+			}
+			publication = made;
+			DkimPublication answers = made;
+			getDkim().setSystemKey(signer, answers::isPublished);
+		} catch (GeneralSecurityException e) {
+			throw new IOException("Can't use the mail signing key: " + e.getMessage(), e);
+		}
+	}
+
+	/** The local domains that sign with the system's key: those with no key of their own, nor one above them */
+	private List<String> systemKeyDomains() throws IOException {
+		List<String> ret = new ArrayList<>();
+		for (String d : registryDomains()) {
+			String name = d.toLowerCase(Locale.ROOT);
+			if (getDkim().signerFor(name) == null) {
+				ret.add(name);
+			}
+		}
+		java.util.Collections.sort(ret);
+		return ret;
+	}
+
+	/** Look for the records of the domains that sign with the system's key (the answers are kept for a while) */
+	public void checkDkimRecords() {
+		DkimPublication p = publication;
+		if (p == null) {
+			return;
+		}
+		try {
+			for (String d : systemKeyDomains()) {
+				if (Thread.currentThread().isInterrupted()) {
+					return;
+				}
+				p.isPublished(d);
+			}
+		} catch (IOException | RuntimeException e) {
+			logError("Can't check the mail signing records", e);
+		}
+	}
+
+	/**
+	 * The DNS records of the mail signing key that are not there yet (label {@code dns.record}). While no domain has
+	 * it, one request for the records every domain shares; after that one for each domain still without it.
+	 */
+	@Override
+	public us.bringardner.parley.net.server.AdminRequestProducer getAdminRequestProducer() {
+		DkimPublication p = publication;
+		return p == null ? null : () -> dkimRequests(p);
+	}
+
+	private List<us.bringardner.parley.net.server.AdminRequest> dkimRequests(DkimPublication p) {
+		List<String> missing = new ArrayList<>();
+		boolean any = false;
+		try {
+			for (String d : systemKeyDomains()) {
+				Boolean published = p.known(d);
+				any |= Boolean.TRUE.equals(published);
+				if (Boolean.FALSE.equals(published)) {
+					missing.add(d);
+				}
+			}
+		} catch (IOException e) {
+			throw new IllegalStateException("The user registry can't say which domains there are: " + e.getMessage());
+		}
+		List<us.bringardner.parley.net.server.AdminRequest> ret = new ArrayList<>();
+		String details = "name: " + p.getKey().getSelector() + "._domainkey\ntype: TXT\nvalue: " + p.getKey().getRecord();
+		if (!any && !missing.isEmpty()) {
+			ret.add(new us.bringardner.parley.net.server.AdminRequest("dkim", "dns.record",
+					"Publish the mail signing key for every domain", details));
+		} else {
+			for (String d : missing) {
+				ret.add(new us.bringardner.parley.net.server.AdminRequest("dkim " + d, "dns.record",
+						"Publish the mail signing key for " + d, details + "\ndomain: " + d));
+			}
+		}
+		return ret;
 	}
 
 	/** The queue's directory: {@link #QUEUE} under the maildrop root */
@@ -846,6 +1001,9 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			// again at the next start: local delivery uses the one in use now
 			deliveryConfig.setUserRegistry(getUserRegistry());
 		}
+		if (ownsQueue) {
+			startSystemKey();
+		}
 		q.start();
 		queueStarted = true;
 		startDmarcReports();
@@ -874,6 +1032,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 
 	private synchronized void stopQueue() {
 		if (queueStarted) {
+			stopSystemKey();
 			queue.stop();
 			queueStarted = false;
 			if (ownsQueue && queueHistory != null) {
