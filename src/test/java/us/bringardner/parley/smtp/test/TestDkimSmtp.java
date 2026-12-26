@@ -131,7 +131,7 @@ public class TestDkimSmtp {
 	@Test
 	public void signedAndVerified() throws Exception {
 		String m = deliver(a, "tony@a.test", "team1@b.test",
-				"From: Tony <tony@a.test>\r\nTo: team1@b.test\r\nSubject: signed\r\n\r\nHello Team\r\n", rootB, "team", "signed");
+				"From: Tony <tony@a.test>\r\nTo: team1@b.test\r\nSubject: signed\r\n\r\nHello Team\r\n", rootB, "team1", "signed");
 		assertTrue(m.contains("\r\nDKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;"), m);
 		assertTrue(m.contains("d=a.test; s=k1;"), m);
 		int received = m.indexOf("\r\nReceived: from ");
@@ -146,7 +146,7 @@ public class TestDkimSmtp {
 	@Test
 	public void subdomainSignedWithParentKey() throws Exception {
 		String m = deliver(a, "news@lists.a.test", "team1@b.test",
-				"From: news@lists.a.test\r\nTo: team1@b.test\r\nSubject: subdomain\r\n\r\nNews\r\n", rootB, "team", "subdomain");
+				"From: news@lists.a.test\r\nTo: team1@b.test\r\nSubject: subdomain\r\n\r\nNews\r\n", rootB, "team1", "subdomain");
 		assertTrue(m.contains("d=a.test; s=k1;"), m);
 		assertTrue(m.contains("dkim=pass header.d=a.test"), m);
 	}
@@ -154,7 +154,7 @@ public class TestDkimSmtp {
 	@Test
 	public void otherDomainsNotSigned() throws Exception {
 		String m = deliver(a, "app@c.test", "team1@b.test",
-				"From: app@c.test\r\nTo: team1@b.test\r\nSubject: unsigned\r\n\r\nHi\r\n", rootB, "team", "unsigned");
+				"From: app@c.test\r\nTo: team1@b.test\r\nSubject: unsigned\r\n\r\nHi\r\n", rootB, "team1", "unsigned");
 		assertFalse(m.contains("DKIM-Signature"), m);
 		assertTrue(m.contains("\r\nAuthentication-Results: mx.b.test;\r\n\tspf=none smtp.mailfrom=c.test;\r\n\tdkim=none;\r\n\tdmarc=none header.from=c.test;\r\n\tarc=none"), m);
 	}
@@ -168,7 +168,7 @@ public class TestDkimSmtp {
 				+ "Authentication-Results: other.example; dkim=pass\r\n"
 				+ sig + body.replace("10", "10000");
 		// straight to B, as from the internet
-		String m = deliver(b, "tony@a.test", "team1@b.test", data, rootB, "team", "tampered");
+		String m = deliver(b, "tony@a.test", "team1@b.test", data, rootB, "team1", "tampered");
 		assertTrue(m.contains("\r\nAuthentication-Results: mx.b.test;\r\n\tspf=none smtp.mailfrom=a.test;\r\n\tdkim=fail reason=\"body hash did not verify\" header.d=a.test"), m);
 		assertEquals(1, count(m, "Authentication-Results: mx.b.test"), "the forged ones are removed: " + m);
 		assertFalse(m.contains("MX.B.TEST"), m);
@@ -190,8 +190,8 @@ public class TestDkimSmtp {
 		a.getQueue().enqueue(MailAddress.parse("app@a.test", false), List.of(MailAddress.parse("team1@b.test", false)),
 				new ByteArrayInputStream("From: app@a.test\nTo: team1@b.test\nSubject: from code\n\nqueued\n".getBytes(StandardCharsets.UTF_8)),
 				false);
-		TestSmtpServer.waitFor(() -> find(rootB, "team", "from code") != null, 30000, "mail from code");
-		String m = find(rootB, "team", "from code");
+		TestSmtpServer.waitFor(() -> find(rootB, "team1", "from code") != null, 30000, "mail from code");
+		String m = find(rootB, "team1", "from code");
 		assertTrue(m.contains("dkim=pass header.d=a.test"), m);
 	}
 

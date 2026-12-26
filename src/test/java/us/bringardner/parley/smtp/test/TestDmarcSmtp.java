@@ -115,7 +115,7 @@ public class TestDmarcSmtp {
 
 	private static String find(String subject) {
 		try {
-			for (String m : TestSmtpServer.inbox(rootB, "team")) {
+			for (String m : TestSmtpServer.inbox(rootB, "team1")) {
 				if (m.contains("Subject: " + subject + "\r\n")) {
 					return m;
 				}
@@ -216,7 +216,7 @@ public class TestDmarcSmtp {
 
 	static int junkCount() {
 		try {
-			MailStore store = new MailStore(rootB.getChild("team"), MailboxRegistry.get());
+			MailStore store = new MailStore(rootB.getChild("team1"), MailboxRegistry.get());
 			if (!store.exists("Junk")) {
 				return 0;
 			}

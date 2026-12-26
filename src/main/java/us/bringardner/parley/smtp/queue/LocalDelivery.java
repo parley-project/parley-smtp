@@ -1,5 +1,6 @@
 package us.bringardner.parley.smtp.queue;
 
+import us.bringardner.parley.mail.store.Maildrops;
 import us.bringardner.parley.io.IoUtils;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -20,14 +21,15 @@ import us.bringardner.parley.smtp.MailAddress;
 
 /**
  * Delivery to local users: the message goes into the user's INBOX, which is the
- * same directory the POP3 and IMAP servers use (the principal's
- * {@code maildrop} attribute, or the user name, under the maildrop root). Users are
+ * same directory the POP3 and IMAP servers use ({@link Maildrops}, under the
+ * maildrop root). Users are
  * looked up in the server's parley-iam user registry; a group is not a recipient.
  * IMAP sessions with INBOX selected see it at once.
  */
 public final class LocalDelivery {
 
-	/** The principal attribute naming the user's maildrop, as for POP3 and IMAP. */
+	/** @deprecated a user's maildrop follows from the user name ({@link Maildrops}); the attribute is not read */
+	@Deprecated
 	public static final String PARAMETER_MAILDROP = "maildrop";
 
 	/** What a local part means here. */
@@ -155,8 +157,7 @@ public final class LocalDelivery {
 		if (p == null) {
 			return null;
 		}
-		Object param = p.getAttribute(PARAMETER_MAILDROP);
-		return new Target(p.getName(), inbox(param != null ? param.toString() : p.getName()), null, forwards(p));
+		return new Target(p.getName(), inbox(Maildrops.of(p.getName())), null, forwards(p));
 	}
 
 	/** The addresses a user's mail is forwarded to, or null for none */

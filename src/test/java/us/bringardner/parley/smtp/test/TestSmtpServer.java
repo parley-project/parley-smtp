@@ -469,7 +469,7 @@ public class TestSmtpServer {
 
 	@Test
 	public void testRelayNetworks() throws Exception {
-		reset(rootB, "team");
+		reset(rootB, "team1");
 		SmtpServer trusted = server(rootA, "mx.a.test", "a.test");
 		trusted.setQueue(a.getQueue());
 		trusted.addRelayNetwork("127.0.0.0/8");
@@ -485,7 +485,7 @@ public class TestSmtpServer {
 		} finally {
 			trusted.stop();
 		}
-		waitFor(() -> count(rootB, "team") == 1, 30000, "relay from a trusted network");
+		waitFor(() -> count(rootB, "team1") == 1, 30000, "relay from a trusted network");
 	}
 
 	/** AUTH with SCRAM; returns the final reply. */
@@ -749,7 +749,7 @@ public class TestSmtpServer {
 
 	@Test
 	public void testSubmission() throws Exception {
-		reset(rootB, "team");
+		reset(rootB, "team1");
 		submission.setRequireTls(true);
 		try (Client c = new Client(submission.getLocalPort())) {
 			String ehlo = c.cmd("EHLO client.example");
@@ -777,8 +777,8 @@ public class TestSmtpServer {
 		} finally {
 			submission.setRequireTls(false);
 		}
-		waitFor(() -> count(rootB, "team") == 1, 30000, "relay to b.test");
-		String m = inbox(rootB, "team").get(0);
+		waitFor(() -> count(rootB, "team1") == 1, 30000, "relay to b.test");
+		String m = inbox(rootB, "team1").get(0);
 		assertTrue(m.contains("by mx.b.test (Parley) with ESMTPS id"), "A used STARTTLS with B: " + m);
 		assertTrue(m.contains("by mx.a.test (Parley) with ESMTPSA id"), m);
 		assertTrue(m.contains("\r\nDate: "), "submission adds Date: " + m);
@@ -797,7 +797,7 @@ public class TestSmtpServer {
 	@Test
 	public void testRelayAndBounces() throws Exception {
 		reset(rootA, "tony");
-		reset(rootB, "team");
+		reset(rootB, "team1");
 		try (Client c = new Client(submission.getLocalPort())) {
 			c.ok("EHLO client.example", "250");
 			c.ok("AUTH PLAIN " + plain("tony", "secret"), "235");
@@ -811,9 +811,9 @@ public class TestSmtpServer {
 			assertTrue(c.reply().startsWith("250"));
 		}
 		try {
-			waitFor(() -> count(rootB, "team") == 1 && count(rootA, "tony") == 1, 30000, "delivery and bounce");
+			waitFor(() -> count(rootB, "team1") == 1 && count(rootA, "tony") == 1, 30000, "delivery and bounce");
 		} catch (AssertionError e) {
-			throw new AssertionError(e.getMessage() + ": team=" + inbox(rootB, "team") + " tony=" + inbox(rootA, "tony")
+			throw new AssertionError(e.getMessage() + ": team=" + inbox(rootB, "team1") + " tony=" + inbox(rootA, "tony")
 					+ " queue=" + a.getQueue().getEntries());
 		}
 		String dsn = inbox(rootA, "tony").get(0);
@@ -866,7 +866,7 @@ public class TestSmtpServer {
 	@Test
 	public void testAliases() throws Exception {
 		reset(rootA, "tony");
-		reset(rootB, "team");
+		reset(rootB, "team1");
 		reset(rootA, "postmaster");
 		try (Client c = new Client(a.getLocalPort())) {
 			c.ok("EHLO client.example", "250");
@@ -874,7 +874,7 @@ public class TestSmtpServer {
 					"aliases may expand to remote addresses");
 			assertTrue(c.sendMail("x@ext.test", "loop1@a.test", "Subject: loop\r\n\r\nhi\r\n").startsWith("250"));
 		}
-		waitFor(() -> count(rootA, "tony") == 1 && count(rootB, "team") == 1, 30000, "alias delivery");
+		waitFor(() -> count(rootA, "tony") == 1 && count(rootB, "team1") == 1, 30000, "alias delivery");
 		assertTrue(inbox(rootA, "tony").get(0).contains("Delivered-To: tony@a.test"));
 	}
 

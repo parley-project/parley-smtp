@@ -2,6 +2,19 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-26: a domain's spam filter is the domain's own setting)
+
+- Which spam filter a domain uses is the domain's `spam.filter` attribute in the user registry (`off`, a filter's id,
+  or `default` for the server's own). The `spam.domains` setting still counts for a domain without it, and is copied
+  into the attribute when the registry takes changes.
+
+### Changed (2026-12-26: a user's maildrop follows from the user name)
+
+- Mail for `name@domain` is in `domain/name` under the maildrop root (the name alone for a user of no domain). The
+  `maildrop` attribute is no longer read, so two users can't share one maildrop.
+- **Before upgrading:** move the mail of any user whose folder was elsewhere, such as a folder named by the whole
+  address (`name@domain`), which was the default for a user with no `maildrop` attribute.
+
 ### Changed (2026-12-26: a shared queue is looked at every minute)
 
 - A queue on a shared store listed its folder every 5 seconds. It now does so every 60 seconds, and the new setting

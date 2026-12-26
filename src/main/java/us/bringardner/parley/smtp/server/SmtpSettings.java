@@ -163,7 +163,7 @@ final class SmtpSettings {
 						c.description() == null ? "" : c.description()).advanced(c.advanced()).build());
 			}
 		}
-		text(SPAM, "spam.domains", "", "Domains' providers", "Another provider, or off, for a domain: a.com:off,b.org:rspamd.");
+		text(SPAM, "spam.domains", "", "Domains' providers", "Older way to give a domain another provider, or off (a.com:off,b.org:rspamd). Choose it on the domain's own page instead.");
 	}
 
 	private void delivery() {

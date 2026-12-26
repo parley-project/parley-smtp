@@ -32,7 +32,7 @@ import us.bringardner.parley.smtp.spam.SpamVerdict.Action;
  * {@code timeout} (a duration, default {@code 5s});</li>
  * <li>{@code <id>.<key>}: the settings of each provider (see {@link SpamProvider#getSettings()}).</li>
  * </ul>
- * The overrides by recipient domain are the {@code spam.domains} setting (
+ * The overrides by recipient domain are each domain's {@code spam.filter} attribute, or the older {@code spam.domains} setting (
  * {@code example.com:off,other.org:rspamd}: {@code off}, or the id of the provider to use there, even
  * when spam checking is off for the rest), used where the message is delivered.
  * <p>

@@ -137,7 +137,7 @@ log in and there are no local users; AUTH with no registry is a configuration er
   address; `451 4.7.0` when the registry can't answer now. A refused sender is not a failed login. Sessions nobody is
   logged in to (mail from outside, clients in `relayNetworks`) aren't checked, nor is the null sender (`<>`).
 - **Local recipients** are looked up in the same registry (by the full address, then the local part; a group is not a
-  recipient). The principal's `maildrop` attribute chooses the directory. A registry that can't answer gets
+  recipient). The directory follows from the user name: `domain/name` under the maildrop root. A registry that can't answer gets
   `451 4.3.0` (try again later), never "unknown user".
 
 ### The queue and delivery
@@ -146,7 +146,7 @@ log in and there are no local users; AUTH with no registry is a configuration er
 - **Local delivery** goes into the user's INBOX, the same maildrop POP3 and IMAP use. It adds `Return-Path` and `Delivered-To`. IMAP sessions in the same process see the new message at once.
 - **History:** the queue writes every event (queued, delivered, deferred, failed, expanded, completed, deleted) as a JSON line to `<root>/.smtp-history/smtp-YYYY-MM-DD.jsonl` (`QueueHistory`; the delivery settings `historyDirectory`, `historyDays`, default 30, and `history=false` to turn it off). The folder is on the mail root's file system (any FileSource), and each line is appended and the file closed again, so servers in several processes sharing a queue write the same files. The queue forgets a message once it is done; the history keeps what happened.
 - **Aliases and forwarding** are attributes in the user registry, so they go when the user goes. A user or group has an alias with the attribute `alias.NAME=true` (`alias.sales=true`; NAME is a lower-case local part or a full address, `alias.info@example.org=true`); the alias's members are the users that have it, or a group's members when the group has it, and are looked up as they are asked for, so a change is seen at once. A user's `forward` attribute (`forward=a@example.org;b@example.org`) sends a copy of the user's mail to each address; the user's mailbox keeps it too. An alias can name another alias or a remote address. Alias loops are stopped. The queue's old `aliases` setting is no longer read.
-- **Several domains (virtual domains):** make each one a domain in the user registry (a `domain: example.com` line in a user file, or parley-mail-admin's Domains page); the queue's `domains` setting is no longer read. An alias or user can belong to one domain: an alias line `sales@example.com: tony@example.com`, or a user named `tony@example.com` (give it the `maildrop` attribute, e.g. `example.com/tony`, to choose its directory). One without a domain gets mail for every local domain. Aliases are looked up before users (so an alias needs no user lookup), and the full address before the local part. Members of an alias without `@` take the alias's domain.
+- **Several domains (virtual domains):** make each one a domain in the user registry (a `domain: example.com` line in a user file, or parley-mail-admin's Domains page); the queue's `domains` setting is no longer read. An alias or user can belong to one domain: an alias line `sales@example.com: tony@example.com`, or a user named `tony@example.com` (its mail is in `example.com/tony`). One without a domain gets mail for every local domain. Aliases are looked up before users (so an alias needs no user lookup), and the full address before the local part. Members of an alias without `@` take the alias's domain.
 - **Queue events and administration:** `MailQueue.addQueueListener` reports each message queued, each delivery attempt (DELIVERED, DEFERRED, FAILED, EXPANDED) and each message leaving the queue, so an application can keep a history. `getEntry`, `getContent`, `retry(id)`, `flush()` and `delete(id)` let an administrator look at and act on the messages waiting.
 - **Remote delivery:**
   - The queue looks up MX records. With no MX record it uses the domain's own address, and a null MX means the domain takes no mail.
@@ -344,7 +344,7 @@ Under the server's prefix (`parley.mail.smtp.smartHost`):
 
 ### Not included
 
-- **Spam filtering:** DKIM, SPF, DMARC (with reports) and ARC are supported, and a spam scanner can be plugged in (the SMTP server's `spam.*` settings: `none`, `rspamd` or `spamassassin`, found at run time, or your own `SpamProvider` listed in a services file; off by default, with a per-domain override in `spam.domains`). The scanner itself (rspamd, spamd) is a separate program. DMARC reports only go to `mailto:` addresses.
+- **Spam filtering:** DKIM, SPF, DMARC (with reports) and ARC are supported, and a spam scanner can be plugged in (the SMTP server's `spam.*` settings: `none`, `rspamd` or `spamassassin`, found at run time, or your own `SpamProvider` listed in a services file; off by default; a domain can choose its own with its `spam.filter` attribute). The scanner itself (rspamd, spamd) is a separate program. DMARC reports only go to `mailto:` addresses.
 - **Optional extensions:** REQUIRETLS, MT-PRIORITY and DELIVERBY aren't implemented.
 
 ### Testing

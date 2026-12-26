@@ -86,6 +86,19 @@ public class TestRegistryDomains {
 		assertEquals(1, queue.getConfig().getLocalDomains().size());
 	}
 
+	@Test
+	public void aDomainsSpamFilterIsItsOwn() throws Exception {
+		MailQueue queue = server.getQueue();
+		assertTrue(registry.apply(registry.findPrincipal("root"),
+				new PrincipalChanges().setAttribute("a.test", SmtpServer.SPAM_FILTER, "off")));
+		queue.reload();
+		assertEquals("off", queue.getConfig().getSpamDomains().get("a.test"));
+		assertTrue(registry.apply(registry.findPrincipal("root"),
+				new PrincipalChanges().setAttribute("a.test", SmtpServer.SPAM_FILTER, SmtpServer.SPAM_FILTER_DEFAULT)));
+		queue.reload();
+		assertFalse(queue.getConfig().getSpamDomains().containsKey("a.test"), "the server's own");
+	}
+
 	/** A queue.properties left in the queue's folder, which is not read */
 	private static void writeQueueFile(FileSource mail, String text) throws Exception {
 		FileSource q = mail.getChild(SmtpServer.QUEUE_DIRECTORY);

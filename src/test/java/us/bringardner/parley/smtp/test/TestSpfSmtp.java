@@ -81,7 +81,7 @@ public class TestSpfSmtp {
 
 	private static String find(String subject) {
 		try {
-			for (String m : TestSmtpServer.inbox(rootB, "team")) {
+			for (String m : TestSmtpServer.inbox(rootB, "team1")) {
 				if (m.contains("Subject: " + subject + "\r\n")) {
 					return m;
 				}

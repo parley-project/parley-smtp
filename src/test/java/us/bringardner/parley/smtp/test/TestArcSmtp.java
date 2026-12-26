@@ -127,8 +127,8 @@ public class TestArcSmtp {
 		try {
 			String reply = send("arc trusted");
 			assertTrue(reply.startsWith("250"), reply);
-			TestSmtpServer.waitFor(() -> find(rootR, "team", "Subject: arc trusted\r\n") != null, 30000, "forwarded copy");
-			String m = find(rootR, "team", "Subject: arc trusted\r\n");
+			TestSmtpServer.waitFor(() -> find(rootR, "team1", "Subject: arc trusted\r\n") != null, 30000, "forwarded copy");
+			String m = find(rootR, "team1", "Subject: arc trusted\r\n");
 
 			String u = m.replaceAll("\r\n[ \t]+", " "); // unfolded
 			// F's set: the first in the chain, with F's results
@@ -162,6 +162,6 @@ public class TestArcSmtp {
 		assertTrue(reply.startsWith("250"), reply);
 		// R refuses the forwarded copy; F returns it to tony@f.test
 		TestSmtpServer.waitFor(() -> find(rootF, "tony", "Rejected by the DMARC policy of o.test") != null, 30000, "bounce");
-		assertTrue(find(rootR, "team", "Subject: arc untrusted\r\n") == null);
+		assertTrue(find(rootR, "team1", "Subject: arc untrusted\r\n") == null);
 	}
 }

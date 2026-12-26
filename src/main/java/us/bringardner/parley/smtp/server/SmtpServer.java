@@ -517,7 +517,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		if (tmp != null) {
 			c.setRelayTlsMode(DeliveryConfig.TlsMode.valueOf(tmp.toUpperCase(Locale.ROOT)));
 		}
-		c.setSpamDomains(us.bringardner.parley.smtp.spam.Spam.parseDomains(queueSetting(q, "spam.domains") == null ? "" : queueSetting(q, "spam.domains")));
+		c.setSpamDomains(spamOverrides(queueSetting(q, "spam.domains")));
 		tmp = queueSetting(q, "tls");
 		if (tmp != null) {
 			c.setTlsMode(DeliveryConfig.TlsMode.valueOf(tmp.toUpperCase(Locale.ROOT)));
@@ -704,10 +704,63 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		return registry.findDomains();
 	}
 
+	/**
+	 * Which domains have a spam filter of their own: each domain's {@value #SPAM_FILTER} attribute. The older
+	 * {@code spam.domains} setting still counts for a domain without the attribute, and is copied into the
+	 * attribute when the registry takes changes, so the choice is then the domain's own.
+	 *
+	 * @param setting the {@code spam.domains} setting, or null
+	 * @return domain (lower case) to {@code off} or a filter's id
+	 */
+	private java.util.Map<String, String> spamOverrides(String setting) throws IOException {
+		java.util.Map<String, String> ret = new java.util.LinkedHashMap<>(
+				us.bringardner.parley.smtp.spam.Spam.parseDomains(setting == null ? "" : setting));
+		if (getUserRegistry() == null) {
+			return ret;
+		}
+		us.bringardner.parley.iam.PrincipalChanges move = new us.bringardner.parley.iam.PrincipalChanges();
+		List<String> moved = new ArrayList<>();
+		for (us.bringardner.parley.iam.ParleyPrincipal d : registryDomainPrincipals()) {
+			String name = d.getName().trim().toLowerCase(Locale.ROOT);
+			Object own = d.getAttribute(SPAM_FILTER);
+			if (own == null) {
+				if (ret.containsKey(name)) {
+					move.setAttribute(d.getName(), SPAM_FILTER, ret.get(name));
+					moved.add(name);
+				}
+				continue;
+			}
+			String filter = own.toString().trim().toLowerCase(Locale.ROOT);
+			if (filter.isEmpty() || filter.equals(SPAM_FILTER_DEFAULT)) {
+				ret.remove(name);
+			} else {
+				ret.put(name, filter);
+			}
+		}
+		if (!moved.isEmpty()) {
+			try {
+				if (getUserRegistry().apply(UserRegistry.SUPER_USER, move)) {
+					logInfo("Moved the spam.domains setting of " + moved + " to the domains in the user registry");
+				}
+			} catch (IOException | RuntimeException e) {
+				logInfo("The spam.domains setting of " + moved + " stays a setting: the user registry takes no change ("
+						+ e.getMessage() + ")");
+			}
+		}
+		return ret;
+	}
+
 	/** A domain's DKIM selector (an attribute of the domain) */
 	public static final String DKIM_SELECTOR = "dkim.selector";
 	/** A domain's DKIM private key: a file, as a path or a filesource: URL (an attribute of the domain) */
 	public static final String DKIM_KEY = "dkim.key";
+	/**
+	 * A domain attribute: the spam filter of the domain's mail, {@code off}, a filter's id, or {@value #SPAM_FILTER_DEFAULT}
+	 * for the server's own, which is also what a domain without it has
+	 */
+	public static final String SPAM_FILTER = "spam.filter";
+	/** The value of {@link #SPAM_FILTER} that means the server's own filter */
+	public static final String SPAM_FILTER_DEFAULT = "default";
 	/** The attribute of the primary domain: {@code true}; its key is the shared one */
 	public static final String PRIMARY = "primary";
 
@@ -773,7 +826,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		}
 		java.util.Map<String, String> spamDomains;
 		try {
-			spamDomains = us.bringardner.parley.smtp.spam.Spam.parseDomains(queueSetting(q, "spam.domains") == null ? "" : queueSetting(q, "spam.domains")); // wrong settings change nothing
+			spamDomains = spamOverrides(queueSetting(q, "spam.domains")); // wrong settings change nothing
 		} catch (RuntimeException e) {
 			throw new IOException("Wrong spam settings" + where + ": " + e.getMessage(), e);
 		}

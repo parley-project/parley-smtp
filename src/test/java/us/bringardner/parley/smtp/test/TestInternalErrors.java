@@ -160,7 +160,7 @@ public class TestInternalErrors {
 
 	private boolean delivered() {
 		try {
-			return TestSmtpServer.inbox(root, "team").stream().anyMatch(m -> m.contains("Subject: missing class\r\n"));
+			return TestSmtpServer.inbox(root, "team1").stream().anyMatch(m -> m.contains("Subject: missing class\r\n"));
 		} catch (IOException e) {
 			return false; // not yet
 		}
