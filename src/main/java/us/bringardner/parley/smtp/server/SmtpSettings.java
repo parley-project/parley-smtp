@@ -13,6 +13,7 @@ import us.bringardner.parley.smtp.abuse.ConnectionChecks;
 import us.bringardner.parley.smtp.dmarc.DmarcReporter;
 import us.bringardner.parley.smtp.queue.DeliveryConfig;
 import us.bringardner.parley.smtp.queue.DnsMxResolver;
+import us.bringardner.parley.smtp.queue.MailQueue;
 import us.bringardner.parley.smtp.queue.QueueHistory;
 import us.bringardner.parley.smtp.spam.NullSpamFilter;
 import us.bringardner.parley.smtp.spam.SpamProvider;
@@ -25,7 +26,7 @@ import us.bringardner.parley.smtp.spam.SpamProviders;
 final class SmtpSettings {
 
 	/** The settings of how the queue delivers mail, signs it and reports on it */
-	static final List<String> DELIVERY = List.of("postmaster", "workers", "retry", "maxAge", "delayWarning", "remotePort", "tls",
+	static final List<String> DELIVERY = List.of("postmaster", "workers", SmtpServer.QUEUE_SYNC_INTERVAL, "retry", "maxAge", "delayWarning", "remotePort", "tls",
 			"smartHost", "smartHost.port", "smartHost.user", "smartHost.password", "smartHost.auth", "smartHost.tls",
 			"resolver", "preferIpv6", "dnsServers", "dnsCache.maxEntries", "dnsCache.share", "mxCache.maxEntries",
 			"mxCache.expireAfter", "mxCache.notFoundExpireAfter", "mxCache.share", "dkim.headers", "arc.seal", "arc.domain",
@@ -176,6 +177,8 @@ final class SmtpSettings {
 
 		text(DELIVERING, "postmaster", d.getPostmaster(), "Postmaster", "Who gets mail for postmaster.");
 		number(DELIVERING, "workers", d.getWorkers(), "Delivery threads", "Messages delivered at once.");
+		time(DELIVERING, SmtpServer.QUEUE_SYNC_INTERVAL, MailQueue.DEFAULT_SYNC_INTERVAL, "Check a shared queue every",
+				"How often the queue is looked at for another server's messages. At least 1s.");
 		list(DELIVERING, "retry", retry.toString(), "Retry after", "The waits between attempts.");
 		time(DELIVERING, "maxAge", d.getMaxAge(), "Give up after", "A message not delivered by then is returned to its sender.");
 		time(DELIVERING, "delayWarning", d.getDelayWarning(), "Warn of delay after", "The sender is told a message is still waiting.");

@@ -71,6 +71,9 @@ public class MailQueue extends BaseObject {
 	/** A shared queue's temporary file this old was left by a server that stopped. */
 	static final long STALE_MILLIS = 60 * 60 * 1000L;
 
+	/** How often a shared queue looks at the directory when not told otherwise */
+	public static final long DEFAULT_SYNC_INTERVAL = 60_000;
+
 	private final FileSource dir;
 	private final DeliveryConfig config;
 	private final LocalDelivery local;
@@ -89,7 +92,7 @@ public class MailQueue extends BaseObject {
 	/** Damaged envelopes, reported once. */
 	private final Set<String> damaged = ConcurrentHashMap.newKeySet();
 	private final List<QueueListener> listeners = new CopyOnWriteArrayList<>();
-	private volatile long syncMillis = 5000;
+	private volatile long syncMillis = DEFAULT_SYNC_INTERVAL;
 	/** How long stop() waits for deliveries under way before returning (they still finish). */
 	volatile long stopWaitMillis = 30_000;
 	private long lastSync;
@@ -236,6 +239,11 @@ public class MailQueue extends BaseObject {
 	/** How often a shared queue looks at the directory for other servers' messages. */
 	public void setSyncInterval(long millis) {
 		this.syncMillis = Math.max(1, millis);
+	}
+
+	/** @return how often a shared queue looks at the directory, in milliseconds */
+	public long getSyncInterval() {
+		return syncMillis;
 	}
 
 	/**

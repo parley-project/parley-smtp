@@ -2,6 +2,12 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-26: a shared queue is looked at every minute)
+
+- A queue on a shared store listed its folder every 5 seconds. It now does so every 60 seconds, and the new setting
+  `queue.syncInterval` changes that. Mail a server accepts is still delivered at once; another server's messages are
+  picked up within the interval.
+
 ### Changed (2026-12-26: the user registry is made when the server starts)
 
 - Making a mail server no longer makes its user registry, so a program that only asks a server for its settings

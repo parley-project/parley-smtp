@@ -92,6 +92,8 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	public static final String CONFIG_PROP = SMTP_PREFIX + ".configFile";
 	/** The default queue: a directory of this name under the maildrop root */
 	public static final String QUEUE_DIRECTORY = ".smtp-queue";
+	/** The setting of how often a shared queue is looked at for other servers' messages (a duration) */
+	public static final String QUEUE_SYNC_INTERVAL = "queue.syncInterval";
 	/** Server setting (after its prefix): its queue, a directory under the maildrop root (default {@value #QUEUE_DIRECTORY}) */
 	public static final String QUEUE = "queue";
 	/** Where DMARC aggregate report data waits to be sent, under the maildrop root. */
@@ -361,6 +363,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 
 	/** The delivery settings that must be there, or be right, before any is used */
 	private void checkQueueSettings(java.util.Properties q, String where) throws IOException {
+		syncInterval(q);
 		String pw = queueSetting(q, "smartHost.password");
 		if (pw != null && !us.bringardner.parley.files.credentials.CredentialRef.isReference(pw)) {
 			throw new IOException("smartHost.password must name where the password is kept (@keychain:..., @file:..., @env:...), not hold it"
@@ -647,6 +650,25 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	}
 
 	/** A duration in the queue's settings ({@code 5d}, {@code 4h}; a bare number is ms) */
+	/** How often a shared queue is looked at: {@value #QUEUE_SYNC_INTERVAL}, else the queue's default */
+	private static long syncInterval(java.util.Properties q) throws IOException {
+		String v = queueSetting(q, QUEUE_SYNC_INTERVAL);
+		if (v == null) {
+			return MailQueue.DEFAULT_SYNC_INTERVAL;
+		}
+		long ret;
+		try {
+			ret = queueDuration(QUEUE_SYNC_INTERVAL, v);
+		} catch (IllegalArgumentException e) {
+			throw new IOException("Wrong delivery settings: " + e.getMessage(), e);
+		}
+		// a number without a unit is milliseconds: "60" would look at the store without pause
+		if (ret < 1000) {
+			throw new IOException(QUEUE_SYNC_INTERVAL + "=" + v + " is less than a second: give a unit, as in 60s");
+		}
+		return ret;
+	}
+
 	private static long queueDuration(String name, String value) {
 		try {
 			return us.bringardner.parley.core.util.Durations.parse(value);
@@ -735,6 +757,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	private String reloadQueueSettings() throws IOException {
 		String where = "";
 		java.util.Properties q = deliverySettings();
+		long sync = syncInterval(q);
 		List<String> domainList = registryDomains();
 		List<DkimSigner> signers;
 		try {
@@ -755,6 +778,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			throw new IOException("Wrong spam settings" + where + ": " + e.getMessage(), e);
 		}
 		DeliveryConfig c = getQueue().getConfig();
+		getQueue().setSyncInterval(sync);
 		// the keys before the domains: a new domain is local only once they are there
 		c.setSpamDomains(spamDomains);
 		c.getDkim().setSigners(signers);
@@ -1077,6 +1101,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 				deliveryConfig.setUserRegistry(getUserRegistry());
 				QueueHistory history = QueueHistory.fromSettings(root, settings);
 				MailQueue made = new MailQueue(dir, deliveryConfig);
+				made.setSyncInterval(syncInterval(settings));
 				made.setReloader(() -> reloadQueueSettings());
 				if (history != null) {
 					made.addQueueListener(history);

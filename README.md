@@ -331,6 +331,7 @@ Under the server's prefix (`parley.mail.smtp.smartHost`):
 | `preferIpv6` | false | With `parley-dns`: try mail hosts' IPv6 addresses before IPv4 (every host's addresses of both families are tried either way) |
 | `tls` | `opportunistic` | STARTTLS to MX hosts: `none`, `opportunistic` or `required` |
 | `remotePort` | 25 | The port of other mail servers |
+| `queue.syncInterval` | `60s` | When the store is shared: how often the queue folder is looked at for messages other servers left there. A server delivers what it accepts itself at once; this is for taking over another's. At least `1s` |
 | `workers`, `retry`, `delayWarning`, `maxAge` | 4, `1m,5m,15m,30m,1h,2h`, `4h`, `5d` | Delivery workers, the waits between tries, the delay notice and when a message is returned (durations: a number without a unit is ms) |
 | `history`, `historyDirectory`, `historyDays` | true, `<root>/.smtp-history`, 30 | The queue's history (JSON lines, one file per day) |
 | `historyFileSource` | the mail root's | The file system of the history's folder, a FileSource type id such as `FileProxy` (local disk). One other than the mail root's needs `historyDirectory`. Set it to `FileProxy` when the mail is in a database: each log line is a row and a commit there |
