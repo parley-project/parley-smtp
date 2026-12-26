@@ -2,6 +2,11 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-26: the user registry is made when the server starts)
+
+- Making a mail server no longer makes its user registry, so a program that only asks a server for its settings
+  doesn't open the registry. A registry that can't be made is now the server's startup error.
+
 ### Changed (2026-12-25: one mail signing key, made and published without handling keys)
 
 - **The mail system has one signing key**, in the mail store (`.dkim/shared.key`), made by the first server that finds

@@ -209,7 +209,10 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		});
 
 		readServerSettings();
+	}
 
+	@Override
+	protected void warnIfNoAccessControl() {
 		if (getUserRegistry() == null) {
 			logInfo("No user registry is configured for " + getName() + "; no one can log in and no local users exist");
 		}
