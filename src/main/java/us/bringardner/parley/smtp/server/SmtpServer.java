@@ -23,6 +23,12 @@ import us.bringardner.parley.net.server.ServerMain;
 import us.bringardner.parley.smtp.MailAddress;
 import us.bringardner.parley.smtp.SMTP;
 import us.bringardner.parley.smtp.abuse.ConnectionChecks;
+import java.util.function.Function;
+import us.bringardner.parley.dns.DNS;
+import us.bringardner.parley.dns.RR;
+import us.bringardner.parley.dns.resolve.Lookup;
+import us.bringardner.parley.dns.resolve.LookupResult;
+import us.bringardner.parley.smtp.queue.MxResolver;
 import us.bringardner.parley.smtp.dkim.Arc;
 import us.bringardner.parley.smtp.dkim.Dkim;
 import us.bringardner.parley.smtp.dkim.DkimPublication;
@@ -851,6 +857,10 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	private static final long DKIM_CHECK_INTERVAL = 30_000;
 
 	private volatile DkimPublication publication;
+	/** The MX, SPF and DMARC records of the local domains; null when this server doesn't look after them */
+	private volatile MailDnsRecords mailRecords;
+	/** how MX records are found; null for the usual way (tests set their own) */
+	private volatile Function<String, LookupResult<RR>> mxLookup;
 	private java.util.concurrent.ScheduledExecutorService dkimChecks;
 
 	private void startSystemKey() {
@@ -860,13 +870,17 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		} catch (IOException | GeneralSecurityException | RuntimeException e) {
 			logError("Can't set up the mail signing key; domains without a key of their own are sent unsigned", e);
 		}
+		mailRecords = new MailDnsRecords(() -> getDkim().getLookup(), this::mxLookup, this::getHostname);
 		dkimChecks = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
-			Thread t = new Thread(r, "dkim-records");
+			Thread t = new Thread(r, "dns-records");
 			t.setDaemon(true);
 			return t;
 		});
 		// the first look is at once: a request is listed only for a record that was looked for and not found
-		dkimChecks.scheduleWithFixedDelay(this::checkDkimRecords, 0, DKIM_CHECK_INTERVAL,
+		dkimChecks.scheduleWithFixedDelay(() -> {
+			checkDkimRecords();
+			checkMailRecords();
+		}, 0, DKIM_CHECK_INTERVAL,
 				java.util.concurrent.TimeUnit.MILLISECONDS);
 	}
 
@@ -876,6 +890,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 			dkimChecks = null;
 		}
 		publication = null;
+		mailRecords = null;
 		if (ownsQueue) {
 			getDkim().setSystemKey(null, null);
 		}
@@ -957,14 +972,73 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		}
 	}
 
+	/** Look for the MX, SPF and DMARC records of the local domains (the answers are kept for a while) */
+	public void checkMailRecords() {
+		MailDnsRecords records = mailRecords;
+		if (records == null) {
+			return;
+		}
+		try {
+			for (String d : registryDomains()) {
+				if (Thread.currentThread().isInterrupted()) {
+					return;
+				}
+				records.check(d);
+			}
+		} catch (IOException | RuntimeException e) {
+			logError("Can't check the mail DNS records", e);
+		}
+	}
+
+	/** Replace how MX records are found (for tests); set it before the server starts */
+	void setMxLookup(Function<String, LookupResult<RR>> lookup) {
+		this.mxLookup = lookup;
+	}
+
+	/** The delivery resolver's DNS when that is parley-dns, else parley-dns from the root servers */
+	private Function<String, LookupResult<RR>> mxLookup() {
+		Function<String, LookupResult<RR>> set = mxLookup;
+		if (set != null) {
+			return set;
+		}
+		MxResolver r = getDeliveryConfig().getResolver();
+		if (r instanceof ParleyDnsMxResolver) {
+			return name -> ((ParleyDnsMxResolver) r).records(name, DNS.MX);
+		}
+		try {
+			ParleyDnsMxResolver iterative = ParleyDnsMxResolver.iterative();
+			return name -> iterative.records(name, DNS.MX);
+		} catch (IOException e) {
+			return name -> Lookup.records(name, DNS.MX);
+		}
+	}
+
 	/**
-	 * The DNS records of the mail signing key that are not there yet (label {@code dns.record}). While no domain has
-	 * it, one request for the records every domain shares; after that one for each domain still without it.
+	 * The DNS records mail needs that are not there yet (label {@code dns.record}): each local domain's MX, SPF and
+	 * DMARC records, and those of the mail signing key. While no domain has the key, one request for the records every
+	 * domain shares; after that one for each domain still without it.
 	 */
 	@Override
 	public us.bringardner.parley.net.server.AdminRequestProducer getAdminRequestProducer() {
 		DkimPublication p = publication;
-		return p == null ? null : () -> dkimRequests(p);
+		MailDnsRecords records = mailRecords;
+		if (p == null && records == null) {
+			return null;
+		}
+		return () -> {
+			List<us.bringardner.parley.net.server.AdminRequest> ret = new ArrayList<>();
+			if (records != null) {
+				try {
+					ret.addAll(records.requests(registryDomains()));
+				} catch (IOException e) {
+					throw new IllegalStateException("The user registry can't say which domains there are: " + e.getMessage());
+				}
+			}
+			if (p != null) {
+				ret.addAll(dkimRequests(p));
+			}
+			return ret;
+		};
 	}
 
 	private List<us.bringardner.parley.net.server.AdminRequest> dkimRequests(DkimPublication p) {

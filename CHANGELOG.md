@@ -2,6 +2,12 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Added (2026-12-26: the server asks for its domains' MX, SPF and DMARC records)
+
+- As it already does for the DKIM key, the SMTP server hands over an admin request (`dns.record`) for each local
+  domain's MX, SPF (`v=spf1 mx -all`) or DMARC (`p=none`) record that can't be found. A record that is there is left
+  alone, whatever it says.
+
 ### Changed (2026-12-26: a domain's spam filter is the domain's own setting)
 
 - Which spam filter a domain uses is the domain's `spam.filter` attribute in the user registry (`off`, a filter's id,

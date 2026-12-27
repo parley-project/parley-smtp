@@ -11,8 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -45,6 +47,8 @@ public class TestSystemDkimKey {
 	private final List<FileUserRegistry> registries = new ArrayList<>();
 	/** what DNS holds */
 	private final Map<String, String> dns = new HashMap<>();
+	/** the domains with an MX record */
+	private final Set<String> mx = new HashSet<>();
 
 	@BeforeEach
 	public void setUp() throws Exception {
@@ -79,6 +83,7 @@ public class TestSystemDkimKey {
 		server.setHostname("mx.test");
 		// before the start: the records are looked for as soon as it runs
 		server.getDkim().setLookup(TestDkim.keys(dns));
+		server.setMxLookup(TestMailDnsRecords.mx(mx));
 		server.start();
 		for (int i = 0; i < 200 && server.getAdminRequestProducer() == null; i++) {
 			Thread.sleep(20);
@@ -92,9 +97,15 @@ public class TestSystemDkimKey {
 		List<String> ret = new ArrayList<>();
 		for (AdminRequest r : server.getAdminRequestProducer().getRequests()) {
 			assertEquals("dns.record", r.getLabel());
-			ret.add(r.getDetails());
+			if (r.getId().startsWith("dkim")) {
+				ret.add(r.getDetails());
+			}
 		}
 		return ret;
+	}
+
+	private static long keyRequests(SmtpServer server) {
+		return server.getAdminRequestProducer().getRequests().stream().filter(r -> r.getId().startsWith("dkim")).count();
 	}
 
 	private String stored() throws Exception {
@@ -135,10 +146,10 @@ public class TestSystemDkimKey {
 	@Test
 	public void theRecordsAreLookedForAsSoonAsTheServerStarts() throws Exception {
 		SmtpServer server = start("domain: a.test\n");
-		for (int i = 0; i < 200 && server.getAdminRequestProducer().getRequests().isEmpty(); i++) {
+		for (int i = 0; i < 200 && keyRequests(server) == 0; i++) {
 			Thread.sleep(20);
 		}
-		assertEquals(1, server.getAdminRequestProducer().getRequests().size(), "without waiting for the next look");
+		assertEquals(1, keyRequests(server), "without waiting for the next look");
 	}
 
 	@Test
