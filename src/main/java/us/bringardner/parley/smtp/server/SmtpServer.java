@@ -228,8 +228,12 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 
 	// ------------------------------------------------------------------ settings
 
-	/** The values given to the setting descriptors ({@link #applySettings}): they win over the properties */
-	private final java.util.Map<String, String> givenSettings = new java.util.concurrent.ConcurrentHashMap<>();
+	/** A setter gives its value: keep it, so it wins over the properties, and put it into its field */
+	@Override
+	protected void give(String name, String value) {
+		super.give(name, value);
+		useSetting(name);
+	}
 
 	@Override
 	public java.util.List<SettingDescriptor> getSettingDescriptors() {
@@ -256,6 +260,13 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	@Override
 	public synchronized void applySettings(java.util.Map<String, String> values) {
 		super.applySettings(values);
+		// these need more than their own value: the list a file system (the data store), spam all of its settings
+		if (values.containsKey(propertyName("dmarc.publicSuffixList"))) {
+			useSetting("dmarc.publicSuffixList");
+		}
+		if (values.keySet().stream().anyMatch(n -> n.startsWith(propertyName("spam.")))) {
+			useSpamSettings();
+		}
 		if (ownsQueue && !queueStarted) {
 			queue = null; // made before these values: the next start makes it again with them
 		}
@@ -273,62 +284,140 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		return ret;
 	}
 
+	/** The settings {@link #useSetting} puts into a field; the queue reads its own when it starts */
+	private static final String[] FIELD_SETTINGS = {
+			"requireTls", "hostname", "maxMessageSize", "maxRecipients",
+			"maxHops", "maxNonMailCommands", "relayNetworks", QUEUE,
+			"dkim.verify", "spf.check", "spf.rejectFail", "dmarc.check",
+			"dmarc.enforce", "dmarc.publicSuffixList", "arc.verify", "dnsbl.zones",
+			"checks.logOnly", "rdns.require", "helo.check", "pregreet.delay",
+			"rate.connectionsPerMinute", "rate.maxConcurrent", "rate.messagesPerMinute", "rate.recipientsPerMinute",
+			PROPERTY_RATE_USER_MESSAGES_PER_MINUTE, PROPERTY_RATE_USER_RECIPIENTS_PER_MINUTE, PROPERTY_RATE_USER_MESSAGES_PER_DAY, PROPERTY_RATE_USER_RECIPIENTS_PER_DAY,
+	};
+
 	/** Read this server's own settings, under its prefix */
 	@Override
 	protected void readServerSettings() {
-		if (setting("requireTls") != null) {
-			setRequireTls(setting("requireTls", false));
+		for (String name : FIELD_SETTINGS) {
+			useSetting(name);
 		}
-		hostname = setting("hostname"); // required: start() says so
-		maxMessageSize = setting("maxMessageSize", DEFAULT_MAX_MESSAGE_SIZE);
-		maxRecipients = setting("maxRecipients", 100);
-		maxHops = setting("maxHops", 100);
-		maxNonMailCommands = Math.max(0, setting("maxNonMailCommands", DEFAULT_MAX_NON_MAIL_COMMANDS));
-		String networks = setting("relayNetworks");
-		relayNetworks = networks == null ? AddressMatcher.NONE : AddressMatcher.parse(networks);
-		String q = setting(QUEUE);
-		queueLocation = q == null ? QUEUE_DIRECTORY : q;
+		useSpamSettings();
+	}
 
-		// the checks of incoming mail
-		DeliveryConfig c = deliveryConfig;
-		c.getDkim().setVerify(setting("dkim.verify", true));
-		Spf spf = c.getSpf();
-		spf.setCheck(setting("spf.check", true));
-		spf.setRejectFail(setting("spf.rejectFail", false));
-		Dmarc dmarc = c.getDmarc();
-		dmarc.setCheck(setting("dmarc.check", true));
-		dmarc.setEnforce(setting("dmarc.enforce", false));
-		String psl = setting("dmarc.publicSuffixList");
-		if (psl != null) {
-			try {
-				dmarc.setPublicSuffixList(PublicSuffixList.load(getFileSourceFactory().resolve(psl)));
-			} catch (IOException e) {
-				logError("Can't read the public suffix list " + FileSourceFactory.safe(psl) + "; using the included copy", e);
+	/**
+	 * Values given to this server have each set their own field ({@link #give}), so nothing is read again: what was
+	 * set in code stays.
+	 */
+	@Override
+	protected void serverSettingsApplied() {
+	}
+
+	/** Put one setting into its field, or its default when it has no value; a name that has no field is left */
+	private void useSetting(String name) {
+		switch (name) {
+		case "requireTls":
+			if (setting(name) != null) {
+				setRequireTls(setting(name, false));
 			}
+			break;
+		case "hostname":
+			hostname = setting(name); // required: start() says so
+			break;
+		case "maxMessageSize":
+			maxMessageSize = setting(name, DEFAULT_MAX_MESSAGE_SIZE);
+			break;
+		case "maxRecipients":
+			maxRecipients = setting(name, 100);
+			break;
+		case "maxHops":
+			maxHops = setting(name, 100);
+			break;
+		case "maxNonMailCommands":
+			maxNonMailCommands = Math.max(0, setting(name, DEFAULT_MAX_NON_MAIL_COMMANDS));
+			break;
+		case "relayNetworks":
+			String networks = setting(name);
+			relayNetworks = networks == null ? AddressMatcher.NONE : AddressMatcher.parse(networks);
+			break;
+		case QUEUE:
+			String q = setting(name);
+			queueLocation = q == null ? QUEUE_DIRECTORY : q;
+			break;
+		case "dkim.verify":
+			deliveryConfig.getDkim().setVerify(setting(name, true));
+			break;
+		case "spf.check":
+			deliveryConfig.getSpf().setCheck(setting(name, true));
+			break;
+		case "spf.rejectFail":
+			deliveryConfig.getSpf().setRejectFail(setting(name, false));
+			break;
+		case "dmarc.check":
+			deliveryConfig.getDmarc().setCheck(setting(name, true));
+			break;
+		case "dmarc.enforce":
+			deliveryConfig.getDmarc().setEnforce(setting(name, false));
+			break;
+		case "dmarc.publicSuffixList":
+			String psl = setting(name);
+			if (psl != null) {
+				try {
+					deliveryConfig.getDmarc().setPublicSuffixList(PublicSuffixList.load(getFileSourceFactory().resolve(psl)));
+				} catch (IOException e) {
+					logError("Can't read the public suffix list " + FileSourceFactory.safe(psl) + "; using the included copy", e);
+				}
+			}
+			break;
+		case "arc.verify":
+			deliveryConfig.getArc().setVerify(setting(name, true));
+			break;
+		case "dnsbl.zones":
+			String zones = setting(name);
+			connectionChecks.getDnsbl().setZones(zones == null ? new ArrayList<>() : java.util.Arrays.asList(zones.split("[,\\s]+")));
+			break;
+		case "checks.logOnly":
+			connectionChecks.setLogOnly(setting(name, false));
+			break;
+		case "rdns.require":
+			connectionChecks.setRequireReverseDns(setting(name, false));
+			break;
+		case "helo.check":
+			connectionChecks.setCheckHelo(setting(name, false));
+			break;
+		case "pregreet.delay":
+			connectionChecks.setPregreetMillis(durationSetting(name, 0L));
+			break;
+		case "rate.connectionsPerMinute":
+			connectionChecks.setMaxConnectionsPerMinute(setting(name, 0));
+			break;
+		case "rate.maxConcurrent":
+			connectionChecks.setMaxConcurrentPerAddress(setting(name, 0));
+			break;
+		case "rate.messagesPerMinute":
+			connectionChecks.setMaxMessagesPerMinute(setting(name, 0));
+			break;
+		case "rate.recipientsPerMinute":
+			connectionChecks.setMaxRecipientsPerMinute(setting(name, 0));
+			break;
+		case PROPERTY_RATE_USER_MESSAGES_PER_MINUTE:
+			connectionChecks.setMaxUserMessagesPerMinute(setting(name, ConnectionChecks.DEFAULT_MAX_USER_MESSAGES_PER_MINUTE));
+			break;
+		case PROPERTY_RATE_USER_RECIPIENTS_PER_MINUTE:
+			connectionChecks.setMaxUserRecipientsPerMinute(setting(name, ConnectionChecks.DEFAULT_MAX_USER_RECIPIENTS_PER_MINUTE));
+			break;
+		case PROPERTY_RATE_USER_MESSAGES_PER_DAY:
+			connectionChecks.setMaxUserMessagesPerDay(setting(name, ConnectionChecks.DEFAULT_MAX_USER_MESSAGES_PER_DAY));
+			break;
+		case PROPERTY_RATE_USER_RECIPIENTS_PER_DAY:
+			connectionChecks.setMaxUserRecipientsPerDay(setting(name, ConnectionChecks.DEFAULT_MAX_USER_RECIPIENTS_PER_DAY));
+			break;
+		default:
+			break;
 		}
-		c.getArc().setVerify(setting("arc.verify", true));
+	}
 
-		// the checks of the client
-		String zones = setting("dnsbl.zones");
-		connectionChecks.getDnsbl().setZones(zones == null ? new ArrayList<>() : java.util.Arrays.asList(zones.split("[,\\s]+")));
-		connectionChecks.setLogOnly(setting("checks.logOnly", false));
-		connectionChecks.setRequireReverseDns(setting("rdns.require", false));
-		connectionChecks.setCheckHelo(setting("helo.check", false));
-		connectionChecks.setPregreetMillis(durationSetting("pregreet.delay", 0L));
-		connectionChecks.setMaxConnectionsPerMinute(setting("rate.connectionsPerMinute", 0));
-		connectionChecks.setMaxConcurrentPerAddress(setting("rate.maxConcurrent", 0));
-		connectionChecks.setMaxMessagesPerMinute(setting("rate.messagesPerMinute", 0));
-		connectionChecks.setMaxRecipientsPerMinute(setting("rate.recipientsPerMinute", 0));
-		connectionChecks.setMaxUserMessagesPerMinute(
-				setting(PROPERTY_RATE_USER_MESSAGES_PER_MINUTE, ConnectionChecks.DEFAULT_MAX_USER_MESSAGES_PER_MINUTE));
-		connectionChecks.setMaxUserRecipientsPerMinute(
-				setting(PROPERTY_RATE_USER_RECIPIENTS_PER_MINUTE, ConnectionChecks.DEFAULT_MAX_USER_RECIPIENTS_PER_MINUTE));
-		connectionChecks.setMaxUserMessagesPerDay(
-				setting(PROPERTY_RATE_USER_MESSAGES_PER_DAY, ConnectionChecks.DEFAULT_MAX_USER_MESSAGES_PER_DAY));
-		connectionChecks.setMaxUserRecipientsPerDay(
-				setting(PROPERTY_RATE_USER_RECIPIENTS_PER_DAY, ConnectionChecks.DEFAULT_MAX_USER_RECIPIENTS_PER_DAY));
-
-		// the spam provider (spam.*): the provider and its settings are this server's, the per-domain overrides the queue's
+	/** The spam provider and its settings (spam.*) are configured together; the per-domain overrides are the queue's */
+	private void useSpamSettings() {
 		spam.setLog((m, e) -> {
 			if (e == null) {
 				logInfo(m);

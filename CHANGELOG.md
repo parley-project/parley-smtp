@@ -4,6 +4,7 @@
 
 ### Added (2026-12-26: the server asks for its domains' MX, SPF and DMARC records)
 
+- Each SMTP setting now sets its own field when it is given, so applying settings no longer re-reads all of them and replaces values set in code.
 - As it already does for the DKIM key, the SMTP server hands over an admin request (`dns.record`) for each local
   domain's MX, SPF (`v=spf1 mx -all`) or DMARC (`p=none`) record that can't be found. A record that is there is left
   alone, whatever it says.
