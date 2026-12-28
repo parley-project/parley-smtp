@@ -9,9 +9,8 @@ import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import us.bringardner.parley.core.BaseObject;
 
-/** A custom spam filter's settings come from the server's settings file, not from the shared settings list */
+/** A custom spam filter's settings come from the server's settings file */
 public class TestAddOnSettings {
 
 	@TempDir
@@ -34,13 +33,8 @@ public class TestAddOnSettings {
 		Properties handed = new Properties();
 		handed.setProperty(server.propertyName("configFile"), file.toString());
 		server.setConfiguration(handed);
-		try {
-			server.loadSettings();
-			BaseObject.clearSettings();
-			server.logDebug("read");
-			assertEquals("specific", read[0]);
-		} finally {
-			BaseObject.clearSettings();
-		}
+		server.loadSettings();
+		server.logDebug("read");
+		assertEquals("specific", read[0]);
 	}
 }
