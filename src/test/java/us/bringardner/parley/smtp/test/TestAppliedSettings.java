@@ -19,6 +19,20 @@ public class TestAppliedSettings {
 		assertEquals(3, server.getMaxRecipients());
 	}
 
+	/** loadSettings takes only the settings that are described, so the queue has to be one */
+	@Test
+	public void loadSettingsGathersTheQueue() {
+		System.setProperty("parley.mail.smtp.queue", "other-queue");
+		try {
+			SmtpServer server = new SmtpServer();
+			server.loadSettings();
+			assertEquals("other-queue", server.getSettingDescriptors().stream()
+					.filter(d -> d.getKey().equals(SmtpServer.QUEUE)).findFirst().orElseThrow().currentValue());
+		} finally {
+			System.clearProperty("parley.mail.smtp.queue");
+		}
+	}
+
 	@Test
 	public void anAppliedValueReachesItsField() {
 		SmtpServer server = new SmtpServer();

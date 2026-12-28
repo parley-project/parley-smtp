@@ -175,6 +175,8 @@ final class SmtpSettings {
 		}
 		String[] tls = java.util.Arrays.stream(DeliveryConfig.TlsMode.values()).map(Enum::name).toArray(String[]::new);
 
+		text(DELIVERING, SmtpServer.QUEUE, SmtpServer.QUEUE_DIRECTORY, "Queue folder",
+				"Where mail waits to be delivered: a folder under the mail store's root.");
 		text(DELIVERING, "postmaster", d.getPostmaster(), "Postmaster", "Who gets mail for postmaster.");
 		number(DELIVERING, "workers", d.getWorkers(), "Delivery threads", "Messages delivered at once.");
 		time(DELIVERING, SmtpServer.QUEUE_SYNC_INTERVAL, MailQueue.DEFAULT_SYNC_INTERVAL, "Check a shared queue every",
