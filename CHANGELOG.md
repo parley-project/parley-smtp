@@ -2,6 +2,10 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-29: the host name is with the ports)
+
+- The Host name setting is described in the Ports section instead of Mail limits.
+
 ### Added (2026-12-26: the server asks for its domains' MX, SPF and DMARC records)
 
 - The queue folder (`<prefix>.queue`) is a described setting.

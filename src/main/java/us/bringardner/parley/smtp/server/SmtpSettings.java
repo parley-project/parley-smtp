@@ -6,6 +6,7 @@ import java.util.function.BiConsumer;
 import java.util.function.UnaryOperator;
 
 import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingSections;
 import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.util.Durations;
 import us.bringardner.parley.files.ConnectionSetting;
@@ -103,7 +104,8 @@ final class SmtpSettings {
 	}
 
 	private void mail() {
-		ret.add(SettingDescriptor.builder("hostname", SettingType.TEXT).section(MAIL).label("Host name").required(true)
+		// with the ports, where someone setting up a server looks for its public name
+		ret.add(SettingDescriptor.builder("hostname", SettingType.TEXT).section(SettingSections.PORTS).label("Host name").required(true)
 				.description("The name the server gives in its greeting, Received headers, HELO, bounces and reports.")
 				.setter(v -> put.accept("hostname", v)).getter(() -> current.apply("hostname") == null ? "" : current.apply("hostname")).build());
 		number(MAIL, "maxMessageSize", SmtpServer.DEFAULT_MAX_MESSAGE_SIZE, "Largest message", "In bytes.");
