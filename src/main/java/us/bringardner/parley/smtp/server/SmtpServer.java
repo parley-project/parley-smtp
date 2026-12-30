@@ -240,9 +240,19 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		java.util.List<SettingDescriptor> ret = super.getSettingDescriptors();
 		// SMTP also refuses mail without TLS, which the framework's wording doesn't say
 		ret.replaceAll(d -> d.getKey().equals(PROPERTY_REQUIRE_TLS) ? requireTlsDescriptor() : d);
+		ret.replaceAll(d -> d.getKey().equals(PROPERTY_LISTENERS) ? d.withDescription(PORTS_HELP).withSuggestedValue(SUGGESTED_PORTS) : d);
 		ret.addAll(SmtpSettings.descriptors(this::setting, this::give));
 		return ret;
 	}
+
+	/** The ports mail programs send through, filled in at installation: TLS from the start on 465, STARTTLS on 587 */
+	private static final String SUGGESTED_PORTS = "name=tls,port=" + SUBMISSIONS_PORT + ",secure=true;name=user,port="
+			+ SUBMISSION_PORT + ",secure=false,requireTls=true";
+
+	private static final String PORTS_HELP = "The ports listened on besides the server's own. Usual ports: " + SMTP_PORT
+			+ " (the server's own port) takes mail from other servers, with TLS and Require TLS off; " + SUBMISSIONS_PORT
+			+ " is for mail programs, with TLS on; " + SUBMISSION_PORT
+			+ " is for mail programs, with TLS off and Require TLS on. Ports with TLS or Require TLS need a key store.";
 
 	private SettingDescriptor requireTlsDescriptor() {
 		return SettingDescriptor.builder(PROPERTY_REQUIRE_TLS, SettingType.TRUE_FALSE)

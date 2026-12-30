@@ -2,6 +2,10 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Added (2026-12-30: usual ports in the settings)
+
+- A new installation is offered ports 465 (TLS) and 587 (Require TLS), and the Ports setting lists the usual ports.
+
 ### Fixed (2026-12-29: mail signed only by the system key went out unsigned)
 
 - With no domain holding a DKIM key of its own, as on a new installation, the queue signed nothing although the
