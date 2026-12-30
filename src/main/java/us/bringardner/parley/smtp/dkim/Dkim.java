@@ -131,9 +131,9 @@ public final class Dkim {
 		return Collections.unmodifiableList(new ArrayList<>(signers.values()));
 	}
 
-	/** True if any key is configured. */
+	/** True if any key is configured: a domain's own, or the system's (see {@link #setSystemKey}). */
 	public boolean isSigning() {
-		return !signers.isEmpty();
+		return !signers.isEmpty() || system != null;
 	}
 
 	/**

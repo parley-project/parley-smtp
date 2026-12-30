@@ -2,6 +2,11 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Fixed (2026-12-29: mail signed only by the system key went out unsigned)
+
+- With no domain holding a DKIM key of its own, as on a new installation, the queue signed nothing although the
+  system key and its records were there.
+
 ### Changed (2026-12-29: the host name is with the ports)
 
 - The Host name setting is described in the Ports section instead of Mail limits.

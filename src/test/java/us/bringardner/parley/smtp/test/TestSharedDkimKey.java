@@ -4,8 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static us.bringardner.parley.mail.test.MailTestSupport.deleteAll;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.util.Arrays;
@@ -15,10 +18,13 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import us.bringardner.parley.files.FileSource;
+import us.bringardner.parley.files.FileSourceFactory;
 import us.bringardner.parley.smtp.dkim.DkimKeys;
 import us.bringardner.parley.smtp.dkim.DkimResult;
 import us.bringardner.parley.smtp.dkim.DkimSigner;
 import us.bringardner.parley.smtp.queue.DeliveryConfig;
+import us.bringardner.parley.smtp.queue.MailQueue;
 
 /**
  * The shared DKIM key (the queue's dkim.shared): mail from a local domain without a key of its own
@@ -41,6 +47,40 @@ public class TestSharedDkimKey {
 		List<DkimResult> r = v.getDkim().verify(new ByteArrayInputStream((field + msg).getBytes(StandardCharsets.US_ASCII)));
 		assertEquals(1, r.size(), r.toString());
 		return r.get(0);
+	}
+
+	/** No domain has a key of its own, as on a new installation: the queue still signs with the system's key */
+	@Test
+	public void theSystemKeyAloneSignsQueuedMail() throws Exception {
+		KeyPair key = DkimKeys.generate("rsa");
+		DeliveryConfig c = new DeliveryConfig();
+		c.setLocalDomains(Arrays.asList("local.test"));
+		c.getDkim().setSystemKey(new DkimSigner("shared.invalid", "mail-1", key.getPrivate()), d -> true);
+		assertTrue(c.getDkim().isSigning());
+
+		FileSource dir = FileSourceFactory.getDefaultFactory().createTempDirectory("systemKey");
+		try {
+			c.setMaildropRoot(dir);
+			MailQueue queue = new MailQueue(dir.getChild(".smtp-queue"), c);
+			try {
+				FileSource incoming = queue.incoming("one");
+				incoming.getParentFile().mkdirs();
+				try (OutputStream out = incoming.getOutputStream()) {
+					out.write(message("local.test").getBytes(StandardCharsets.US_ASCII));
+				}
+				assertTrue(queue.dkimSign("one", incoming), "signed");
+				String sent;
+				try (InputStream in = incoming.getInputStream()) {
+					sent = new String(in.readAllBytes(), StandardCharsets.US_ASCII);
+				}
+				assertTrue(sent.startsWith("DKIM-Signature:"), sent);
+				assertTrue(sent.contains("d=local.test") && sent.contains("s=mail-1"), sent);
+			} finally {
+				queue.stop();
+			}
+		} finally {
+			deleteAll(dir);
+		}
 	}
 
 	@Test
