@@ -2,6 +2,12 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Changed (2026-12-30: a login needs TLS unless you say otherwise)
+
+- New setting `requireTlsForLogin`, **on by default**: AUTH is offered and accepted only on a connection using TLS
+  (`538 5.7.11` otherwise), so a password is never sent in the clear. Mail is still accepted without TLS unless
+  `requireTls` is on. A client that logs in without TLS, or a server with no key store, needs it set to `false`.
+
 ### Added (2026-12-30: usual ports in the settings)
 
 - A new installation is offered ports 465 (TLS) and 587 (Require TLS), and the Ports setting lists the usual ports.

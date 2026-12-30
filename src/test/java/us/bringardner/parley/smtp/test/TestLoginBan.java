@@ -34,6 +34,7 @@ public class TestLoginBan {
 		b.setHostname("mx.b.test");
 		b.setLoginBanFailures(3);
 		b.setLoginFailureDelay(0);
+		b.setRequireTlsForLogin(false); // these tests log in without TLS
 		b.startAndWait(10000);
 	}
 

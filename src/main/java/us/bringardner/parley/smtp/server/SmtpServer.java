@@ -110,6 +110,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	/** How long a connection may take to start mail or log in: 5 minutes, where the framework's default is 2. */
 	public static final int DEFAULT_LOGIN_TIME_LIMIT_MILLIS = 5 * 60 * 1000;
 
+	private volatile boolean requireTlsForLogin = true;
 	private volatile String hostname;
 	private volatile long maxMessageSize = DEFAULT_MAX_MESSAGE_SIZE;
 	private volatile int maxRecipients = 100;
@@ -117,6 +118,9 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 	private static final long DEFAULT_IDLE_TIME = 5 * 60 * 1000;
 	private volatile int maxHops = 100;
 	private volatile int maxNonMailCommands = DEFAULT_MAX_NON_MAIL_COMMANDS;
+	/** Offer and accept a login only on a connection using TLS; true unless set to false */
+	public static final String PROPERTY_REQUIRE_TLS_FOR_LOGIN = "requireTlsForLogin";
+
 	/** The most messages (MAIL commands) a logged-in user may send in a minute; 0: no limit. */
 	public static final String PROPERTY_RATE_USER_MESSAGES_PER_MINUTE = "rate.userMessagesPerMinute";
 	/** The most recipients (RCPT commands) a logged-in user may name in a minute; 0: no limit. */
@@ -241,6 +245,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		// SMTP also refuses mail without TLS, which the framework's wording doesn't say
 		ret.replaceAll(d -> d.getKey().equals(PROPERTY_REQUIRE_TLS) ? requireTlsDescriptor() : d);
 		ret.replaceAll(d -> d.getKey().equals(PROPERTY_LISTENERS) ? d.withDescription(PORTS_HELP).withSuggestedValue(SUGGESTED_PORTS) : d);
+		ret.add(requireTlsForLoginDescriptor());
 		ret.addAll(SmtpSettings.descriptors(this::setting, this::give));
 		return ret;
 	}
@@ -265,6 +270,32 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 				.setter(value -> setRequireTls(Boolean.parseBoolean(value)))
 				.getter(() -> String.valueOf(isRequireTls()))
 				.build();
+	}
+
+	private SettingDescriptor requireTlsForLoginDescriptor() {
+		return SettingDescriptor.builder(PROPERTY_REQUIRE_TLS_FOR_LOGIN, SettingType.TRUE_FALSE)
+				.section(SettingSections.TLS)
+				.label("Require TLS for login")
+				.description("Offer and accept a login only on a connection that is using TLS, so a password is never "
+						+ "sent in the clear. Mail is still accepted without TLS unless Require TLS is on. "
+						+ "Without a key store, nobody can log in while this is on.")
+				.defaultValue("true")
+				.setter(value -> setRequireTlsForLogin(Boolean.parseBoolean(value)))
+				.getter(() -> String.valueOf(isRequireTlsForLogin()))
+				.build();
+	}
+
+	/**
+	 * @return true if a login is offered and accepted only on a connection using TLS, the default
+	 * @since 2.0.0
+	 */
+	public boolean isRequireTlsForLogin() {
+		return requireTlsForLogin;
+	}
+
+	/** See {@link #isRequireTlsForLogin()}. */
+	public void setRequireTlsForLogin(boolean requireTlsForLogin) {
+		this.requireTlsForLogin = requireTlsForLogin;
 	}
 
 	@Override
@@ -296,7 +327,7 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 
 	/** The settings {@link #useSetting} puts into a field; the queue reads its own when it starts */
 	private static final String[] FIELD_SETTINGS = {
-			"requireTls", "hostname", "maxMessageSize", "maxRecipients",
+			"requireTls", PROPERTY_REQUIRE_TLS_FOR_LOGIN, "hostname", "maxMessageSize", "maxRecipients",
 			"maxHops", "maxNonMailCommands", "relayNetworks", QUEUE,
 			"dkim.verify", "spf.check", "spf.rejectFail", "dmarc.check",
 			"dmarc.enforce", "dmarc.publicSuffixList", "arc.verify", "dnsbl.zones",
@@ -328,6 +359,11 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		case "requireTls":
 			if (setting(name) != null) {
 				setRequireTls(setting(name, false));
+			}
+			break;
+		case PROPERTY_REQUIRE_TLS_FOR_LOGIN:
+			if (setting(name) != null) {
+				setRequireTlsForLogin(setting(name, true));
 			}
 			break;
 		case "hostname":

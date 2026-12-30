@@ -104,6 +104,7 @@ The server follows RFC 5321 and its pending revision, draft-ietf-emailcore-rfc53
 - **No server has a role.** Port 25, 587 and 465 run the same code; they differ only in their transport settings (port, implicit TLS) and in the settings under their own prefix.
 - **A client may relay** if it is logged in with the `write` permission, or its address is in `relayNetworks`. Such a client may send to other domains, and `Date` and `Message-ID` are added when they're missing, before DKIM signing.
 - **A client that may not relay** may send only to the local domains. RCPT refuses nothing for being outside them; the whole message is refused at DATA (or the first BDAT) with `554 5.7.1 Relay access denied: log in to send to other domains` if any recipient is outside. The block list, the HELO name check (`helo.check`) and the reverse DNS check (`rdns.require`) also run at DATA, for these clients only (a message whose local recipients all have an `allow` entry skips them).
+- **requireTlsForLogin:** on by default: AUTH is offered and accepted only on a connection using TLS. Mail is still taken without it. Set it to `false` to allow logins in the clear.
 - **requireTls:** with `requireTls`, MAIL is refused (`530 5.7.0`) before STARTTLS, and AUTH is offered only after it, on every server. It is off by default, as for POP3 and IMAP; turn it on for submission on a public network. Implicit TLS is never refused.
 - **The login time limit** (`loginTimeLimit`, default 5 minutes) ends for a connection when it logs in or starts a message with MAIL; a connection that does neither is closed. A server's `loginRequired` setting (parley-net) turns it off.
 - **`maxNonMailCommands`** (default 20; 0 is no limit): a connection that sends more NOOP, RSET or VRFY commands than this since its last MAIL is closed (`421 4.7.0`).
@@ -295,6 +296,7 @@ There is no fallback from one prefix to another, and no setting is taken from an
 | `parley.mail.smtp.queue` | `.smtp-queue` | This server's queue: a directory under the maildrop root |
 | `parley.mail.smtp.relayNetworks` | none | Networks that may relay without AUTH, e.g. `127.0.0.1/32,10.0.0.0/8` |
 | `parley.mail.smtp.requireTls` | false | AUTH and MAIL only after STARTTLS |
+| `parley.mail.smtp.requireTlsForLogin` | true | AUTH only on a connection using TLS |
 | `parley.mail.smtp.maxNonMailCommands` | 20 | NOOP, RSET and VRFY allowed since the last MAIL |
 | `parley.mail.smtp.maxMessageSize` | 52428800 | SIZE limit |
 | `parley.mail.smtp.maxRecipients` | 100 | Recipients per message |

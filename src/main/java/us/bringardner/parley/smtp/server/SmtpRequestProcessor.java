@@ -679,6 +679,17 @@ public class SmtpRequestProcessor extends AbstractMailProcessor implements SMTP 
 	// ------------------------------------------------------------------ AUTH
 
 	/**
+	 * May this connection not log in until it uses TLS? True when it may not do anything until then
+	 * (requireTls), and, unless {@link SmtpServer#isRequireTlsForLogin()} is off, on any connection
+	 * without TLS.
+	 *
+	 * @since 2.0.0
+	 */
+	public boolean isAuthBlockedUntilTls() {
+		return isLoginBlockedUntilTls() || (!isTls() && getSmtpServer().isRequireTlsForLogin());
+	}
+
+	/**
 	 * Log in with a user name and password (SASLprep'd, RFC 4013, by parley-mail). Failed logins
 	 * are counted, and answered late, by parley-net. The send permission isn't part of logging in:
 	 * MAIL FROM and relaying need it ({@link #checkSend()}).

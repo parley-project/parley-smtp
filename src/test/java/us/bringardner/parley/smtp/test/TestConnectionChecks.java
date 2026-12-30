@@ -46,6 +46,7 @@ public class TestConnectionChecks {
 		b.setHostname("mx.b.test");
 		b.getDeliveryConfig().getLocalDomains().clear();
 		b.addLocalDomain("b.test");
+		b.setRequireTlsForLogin(false); // these tests log in without TLS
 		b.startAndWait(10000);
 	}
 

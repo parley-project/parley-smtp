@@ -128,6 +128,7 @@ public class TestSmtpServer {
 		submission.setMaildropRoot(rootA);
 		submission.setHostname("mx.a.test");
 		submission.setLoginFailureDelay(0);
+		submission.setRequireTlsForLogin(false); // most tests log in without TLS
 		submission.setQueue(a.getQueue());
 		submission.addListener("strict", 0, null, false).setRequireTls(true);
 		submission.startAndWait(10000);
@@ -141,6 +142,7 @@ public class TestSmtpServer {
 		s.getDeliveryConfig().getLocalDomains().clear();
 		s.addLocalDomain(domain);
 		s.setLoginFailureDelay(0);
+		s.setRequireTlsForLogin(false); // most tests log in without TLS
 		s.getSpf().setDns(new TestSpfSuite.Zone(new java.util.HashMap<>())); // SPF without real DNS: every domain has none
 		s.getDmarc().setDns(TestDkim.keys(new java.util.HashMap<>())::txt); // nor DMARC: no policy records
 		return s;
@@ -1149,6 +1151,27 @@ public class TestSmtpServer {
 			assertTrue(c.cmd("EHLO client.example").contains("AUTH"), "the server's own port doesn't require TLS");
 			c.ok("MAIL FROM:<tony@a.test>", "250");
 			c.ok("QUIT", "221");
+		}
+	}
+
+	/** By default a login needs TLS, while mail is still taken without it. */
+	@Test
+	public void testRequireTlsForLogin() throws Exception {
+		assertTrue(new SmtpServer(0, SmtpServer.SMTP_NAME, false).isRequireTlsForLogin(), "the default");
+		submission.setRequireTlsForLogin(true);
+		try (Client c = new Client(submission.getLocalPort())) {
+			String ehlo = c.cmd("EHLO client.example");
+			assertFalse(ehlo.contains("AUTH"), "no AUTH before TLS: " + ehlo);
+			assertTrue(c.cmd("AUTH PLAIN " + plain("tony", "secret")).startsWith("538 5.7.11"));
+			c.ok("MAIL FROM:<x@ext.test>", "250");
+			c.ok("RSET", "250");
+			c.ok("STARTTLS", "220 2.0.0");
+			c.startTls();
+			assertTrue(c.cmd("EHLO client.example").contains("AUTH"), "AUTH after TLS");
+			assertTrue(c.cmd("AUTH PLAIN " + plain("tony", "secret")).startsWith("235"));
+			c.ok("QUIT", "221");
+		} finally {
+			submission.setRequireTlsForLogin(false);
 		}
 	}
 
