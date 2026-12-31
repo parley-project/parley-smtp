@@ -2,6 +2,12 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Added (2026-12-30: a web page for the mail queue)
+
+- `SmtpServer` has a web page (`getWebInterface`) that lists the messages waiting in the queue with their recipients
+  and last results. A message can be read, tried again or deleted, and all of them tried at once. An application such
+  as parley-server-admin shows the page while the server runs.
+
 ### Changed (2026-12-30: a login needs TLS unless you say otherwise)
 
 - New setting `requireTlsForLogin`, **on by default**: AUTH is offered and accepted only on a connection using TLS

@@ -1335,6 +1335,12 @@ public class SmtpServer extends AbstractMailServer implements SMTP {
 		}
 	}
 
+	/** The page for the queue, see {@link SmtpWebInterface} */
+	@Override
+	public us.bringardner.parley.net.server.WebInterface getWebInterface() {
+		return new SmtpWebInterface(this);
+	}
+
 	// ------------------------------------------------------------------ mail
 
 	/** Routing, local domains, aliases and retry settings of the queue this server creates. */

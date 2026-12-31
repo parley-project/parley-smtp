@@ -1,0 +1,61 @@
+/*
+ * The SMTP server's page, as the DNS server's page looks. It takes its colours from the host's theme
+ * variables (--start, --end, --accent, ...), which Parley's admin applications have; the fallbacks are gold.
+ */
+.parley-smtp { --g: var(--gradient, linear-gradient(90deg, #F2CE71, #967B28)); --a: var(--accent, #967B28); }
+.parley-smtp * { box-sizing: border-box; }
+.parley-smtp { display: flex; flex-direction: column; gap: 16px; }
+.parley-smtp > * { margin-top: 0; margin-bottom: 0; }
+.parley-smtp [hidden] { display: none; }
+.parley-smtp h2 { margin: 0; font-weight: 600; }
+.parley-smtp .muted { color: var(--muted, inherit); }
+.parley-smtp .mono { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; word-break: break-all; }
+.parley-smtp .empty { padding: 22px; text-align: center; color: var(--muted, inherit); }
+.parley-smtp .panel { background: var(--tint, rgba(255,255,255,0.16)); border: 1px solid var(--a); border-radius: var(--radius, 10px); overflow: hidden; }
+.parley-smtp .panel > header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 12px; background: var(--header, #967B28); color: var(--header-text, #fff); }
+.parley-smtp .panel > header h2 { flex: 1; font-size: 15px; }
+.parley-smtp .panel > .body { padding: 12px 14px; }
+.parley-smtp .err { color: var(--bad, #b3261e); background: var(--field, #fff); border-radius: 6px; padding: 4px 8px; margin-top: 8px; font-size: 12.5px; }
+.parley-smtp .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; vertical-align: 1px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; background: var(--field, #fff); color: var(--field-text, #000); border: 1px solid var(--a); }
+.parley-smtp .badge.ok { background: var(--ok-fill, #2e7d27); color: #fff; border-color: transparent; }
+.parley-smtp .badge.bad { background: var(--bad-fill, #b3261e); color: #fff; border-color: transparent; }
+.parley-smtp button { font: inherit; font-size: 13px; margin: 0; cursor: pointer; white-space: nowrap; display: inline-block; padding: 4px 14px; border-radius: 10px; border: 1.5px solid var(--end, #967B28); color: var(--button-text, #fff); background: linear-gradient(90deg, var(--button-from, #a0873d), var(--button-to, #d9b966)); text-shadow: var(--button-shadow, none); }
+.parley-smtp button:hover { background: linear-gradient(90deg, var(--button-hover-from, #b09c5e), var(--start, #F2CE71)); }
+.parley-smtp button:active { border-color: var(--start, #F2CE71); background: linear-gradient(90deg, var(--end, #967B28), var(--button-pressed-to, #ab9553)); }
+.parley-smtp button:disabled { opacity: .5; cursor: default; }
+.parley-smtp button.primary { font-weight: 700; }
+.parley-smtp button.small { padding: 2px 10px; font-size: 12px; }
+.parley-smtp button.danger { border-color: var(--bad-fill, #b3261e); background: linear-gradient(90deg, #c4493c, #8f2b20); color: #fff; }
+.parley-smtp button.danger:hover { background: linear-gradient(90deg, #d4665a, #b3392b); }
+.parley-smtp .panel > header button { border-color: var(--start, #F2CE71); }
+.parley-smtp input, .parley-smtp select, .parley-smtp textarea { font: inherit; color: var(--field-text, #000); background: var(--field, #fff); border: 1px solid var(--a); border-radius: 4px; padding: 4px 7px; }
+.parley-smtp input:focus, .parley-smtp select:focus, .parley-smtp textarea:focus, .parley-smtp button:focus-visible { outline: 2px solid var(--selection, #967B28); outline-offset: 1px; }
+.parley-smtp .table-wrap { overflow-x: auto; background: var(--field, #fff); color: var(--field-text, #000); border: 1px solid var(--a); border-radius: 6px; }
+.parley-smtp .table-wrap .badge { font-family: var(--sans, sans-serif); }
+.parley-smtp table { width: 100%; border-collapse: collapse; }
+.parley-smtp th, .parley-smtp td { text-align: left; vertical-align: top; padding: 6px 9px; border-bottom: 1px solid var(--line-soft, rgba(150,123,40,0.3)); }
+.parley-smtp th { font-size: 12px; font-weight: 600; background: var(--header, #967B28); color: var(--header-text, #fff); border-right: 1px solid color-mix(in srgb, var(--header-text, #fff) 30%, transparent); }
+.parley-smtp tbody tr:hover td { background: color-mix(in srgb, var(--selection, #967B28) 14%, transparent); }
+.parley-smtp td:nth-child(2) { word-break: normal; }
+.parley-smtp td.actions { display: table-cell; margin: 0; white-space: nowrap; text-align: right; }
+.parley-smtp td.actions button { margin-left: 4px; }
+.parley-smtp dialog.modal { background: var(--g); color: var(--text, #000); padding: 0; border: 1px solid var(--a); border-radius: 10px; width: 560px; max-width: calc(100% - 32px); max-height: 84vh; margin-top: 8vh; box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+.parley-smtp dialog.modal::backdrop { background: rgba(0, 0, 0, 0.4); }
+.parley-smtp .modal header { display: flex; align-items: center; padding: 9px 14px; background: var(--header, #967B28); color: var(--header-text, #fff); }
+.parley-smtp .modal header h2 { flex: 1; font-size: 16px; }
+.parley-smtp .modal header .x { background: none; border: none; color: var(--header-text, #fff); font-size: 20px; line-height: 1; padding: 0 6px; text-shadow: none; }
+.parley-smtp .modal .body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.parley-smtp .modal .body p { margin: 0; }
+.parley-smtp .modal footer { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line, var(--a)); }
+.parley-smtp .toasts { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 60; margin: 0; }
+.parley-smtp .toast { background: var(--field, #fff); color: var(--field-text, #000); border: 1px solid var(--a); border-left: 5px solid var(--selection, #967B28); padding: 9px 14px; border-radius: 8px; max-width: 440px; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+.parley-smtp .toast.bad { border-left-color: var(--bad-fill, #b3261e); }
+.parley-smtp .toast.ok { border-left-color: var(--ok-fill, #2e7d27); }
+
+.parley-smtp .auto { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; }
+.parley-smtp .auto input { width: auto; margin: 0; }
+.parley-smtp td.tight { white-space: nowrap; }
+.parley-smtp .rcpt { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin-bottom: 3px; }
+.parley-smtp .result { flex-basis: 100%; font-size: 12px; word-break: break-word; }
+.parley-smtp dialog.modal.wide { width: 900px; }
+.parley-smtp .message { margin: 0; max-height: 56vh; overflow: auto; white-space: pre-wrap; word-break: break-all; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; background: var(--field, #fff); color: var(--field-text, #000); border: 1px solid var(--a); border-radius: 6px; padding: 8px 10px; }
