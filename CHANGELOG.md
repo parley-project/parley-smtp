@@ -2,6 +2,11 @@
 
 ## parley-smtp 2.0.0 (unreleased)
 
+### Added (2026-12-30: the queue's history on the server's page)
+
+- The server's web page has a History tab: each message with its latest event, searched by day, event and text, and
+  every event of a message. `QueueHistoryReader` reads the files `QueueHistory` writes.
+
 ### Added (2026-12-30: a web page for the mail queue)
 
 - `SmtpServer` has a web page (`getWebInterface`) that lists the messages waiting in the queue with their recipients

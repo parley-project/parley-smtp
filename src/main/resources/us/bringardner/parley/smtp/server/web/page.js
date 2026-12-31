@@ -1,5 +1,5 @@
 /*
- * The Parley SMTP server's page: the messages waiting in its queue.
+ * The Parley SMTP server's page: the messages waiting in its queue, and the queue's history.
  * It looks as the DNS server's page does (page.css), in the colours of the host's theme.
  * A host imports it and calls mount(element, { call }), where call(method, path, body) reaches the server
  * and gives a promise of its answer. Every text from the server is put in the page with textContent.
@@ -44,13 +44,94 @@ export function mount(element, options) {
 	const refreshButton = h('button.small', { type: 'button', onclick: () => refresh() }, 'Refresh');
 	const body = h('div');
 	const toasts = h('div.toasts', { role: 'status' });
-	const root = h('div.parley-smtp', null,
-		h('section.panel', null,
+	const history = historyPanel();
+	const queuePanel = h('section.panel', null,
 			h('header', null, h('h2', null, 'Messages waiting for delivery'),
 				h('label.auto', null, auto, h('span', null, 'Refresh every 5 s')), refreshButton, flush),
-			h('div.body', null, body)),
-		toasts);
+			h('div.body', null, body));
+	const tabs = [['Queue', queuePanel], ['History', history.panel]].map(([name, panel]) => ({
+		panel,
+		button: h('button.small', { type: 'button', onclick: () => open(panel) }, name),
+	}));
+	const root = h('div.parley-smtp', null, h('div.tabs', null, tabs.map(t => t.button)), queuePanel, history.panel, toasts);
 	element.replaceChildren(root);
+
+	/** Show one tab's panel */
+	function open(panel) {
+		for (const t of tabs) {
+			t.panel.hidden = t.panel !== panel;
+			t.button.setAttribute('aria-pressed', String(t.panel === panel));
+		}
+		if (panel === history.panel) history.search();
+		else refresh();
+	}
+
+	function historyPanel() {
+		const day = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+		const from = h('input', { type: 'date', value: day(new Date()) });
+		const to = h('input', { type: 'date', value: day(new Date()) });
+		const type = h('select', null, h('option', { value: '' }, 'Every event'),
+			h('option', { value: 'DELIVERED,FAILED,DEFERRED,EXPANDED' }, 'Delivery attempts'),
+			['QUEUED', 'DELIVERED', 'DEFERRED', 'FAILED', 'EXPANDED', 'COMPLETED', 'DELETED']
+				.map(t => h('option', { value: t }, t.charAt(0) + t.substring(1).toLowerCase())));
+		const text = h('input', { type: 'search', placeholder: 'Address, id, status or text' });
+		const list = h('div');
+		const form = h('form.search', null, h('span', null, 'From'), from, h('span', null, 'to'), to, type, text,
+			h('button.small', { type: 'submit' }, 'Search'));
+		const panel = h('section.panel', null, h('header', null, h('h2', null, 'History')), h('div.body', null, form, list));
+		panel.hidden = true;
+		form.addEventListener('submit', e => { e.preventDefault(); search(); });
+
+		const badge = t => h('span.badge' + ({ DELIVERED: '.ok', COMPLETED: '.ok', FAILED: '.bad', DELETED: '.bad' }[t] || ''), null, t.toLowerCase());
+		const recipients = e => e.recipient || (e.recipients || []).join(', ');
+		const result = e => h('td', null, (e.status ? e.status + ' ' : '') + (e.result || ''),
+			e.remoteMta ? h('div.muted', null, 'via ' + e.remoteMta) : null);
+		const when = e => h('td.tight', null, new Date(e.time).toLocaleString());
+		const table = (heads, rows) => h('div.table-wrap', null, h('table', null,
+			h('thead', null, h('tr', null, heads.map(t => h('th', null, t)))), h('tbody', null, rows)));
+		/** the start of a date field's day, in the viewer's time zone */
+		const start = (input, after) => {
+			const [y, m, d] = input.value.split('-').map(Number);
+			return y ? new Date(y, m - 1, d + after).getTime() : undefined;
+		};
+
+		async function search() {
+			try {
+				const q = await call('POST', '/history', { from: start(from, 0), until: start(to, 1), text: text.value,
+					types: type.value ? type.value.split(',') : [] });
+				if (!q.kept) {
+					list.replaceChildren(h('div.empty', null, 'This server keeps no history.'));
+					return;
+				}
+				if (!q.events.length) {
+					list.replaceChildren(h('div.empty', null, 'Nothing found'));
+					return;
+				}
+				list.replaceChildren(
+					table(['Time', 'Event', 'Message', 'From', 'To', 'Result'], q.events.map(e => h('tr', null, when(e),
+						h('td', null, badge(e.type)),
+						h('td', null, h('button.small.mono', { type: 'button', onclick: () => timeline(e.id) }, e.id)),
+						h('td', null, e.from || h('span.muted', null, '<>')),
+						h('td', null, recipients(e)),
+						result(e)))),
+					q.events.length >= q.limit ? h('p.muted', null, 'The newest ' + q.limit + ' messages are shown; narrow the search to see others.') : '');
+			} catch (e) {
+				list.replaceChildren(h('div.err', null, e.message));
+			}
+		}
+
+		async function timeline(id) {
+			try {
+				const q = await call('POST', '/history', { id });
+				await dialog('Message ' + id, table(['Time', 'Event', 'Recipient', 'Result'], q.events.map(e => h('tr', null, when(e),
+					h('td', null, badge(e.type)), h('td', null, recipients(e)), result(e)))));
+			} catch (e) {
+				say(e.message, true);
+			}
+		}
+
+		return { panel, search };
+	}
 
 	/** What the table shows now, so that it is only drawn again when something changed */
 	let shown = null;
@@ -158,8 +239,8 @@ export function mount(element, options) {
 	// a page that is no longer in the document stops asking
 	const timer = setInterval(() => {
 		if (!root.isConnected) clearInterval(timer);
-		else if (auto.checked && !root.querySelector('dialog')) refresh();
+		else if (auto.checked && !queuePanel.hidden && !root.querySelector('dialog')) refresh();
 	}, EVERY);
 
-	refresh();
+	open(queuePanel);
 }
